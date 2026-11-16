@@ -32,7 +32,7 @@ const uint8_t DRV_IN1  = 6;
 const uint8_t DRV_IN2  = 7;    // Nguoi dung xac nhan "in2 d7" (so do cu ghi D11)
 const uint8_t DRV_ENA2 = 10;   // PWM (Timer2)
 const uint8_t DRV_IN3  = 12;
-const uint8_t DRV_IN4  = 13;   // Trung LED "L" tren Mega
+const uint8_t DRV_IN4  = A1;   // A1 = D55. Doi tu D13 sang A1 (16/11/2026): D13 trung LED "L", bootloader nhay -> banh trai giat khi reset
 const uint8_t OLD_IN2_PIN = 11; // Chi dung cho lenh 7 (do day), KHONG dieu khien dong co
 
 // Dong co nao noi kenh nao - da xac minh bang encoder (16/11/2026):

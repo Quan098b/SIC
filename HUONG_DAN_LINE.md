@@ -56,7 +56,7 @@ Nhìn từ trên xuống, đầu robot hướng lên. S1 → S8 theo thứ tự 
 | IN2 | D7 | |
 | ENA2 | D10 | PWM (Timer2) |
 | IN3 | D12 | |
-| IN4 | D13 | Trùng LED "L" trên Mega |
+| IN4 | **A1** (= D55) | ⚠️ Đã chuyển từ D13 sang A1 – xem mục 8 |
 
 Nguồn động cơ: 12 V vào XY-160D. D9 **không dùng** (để INPUT). D11 chỉ dùng cho lệnh chẩn đoán `7`.
 
@@ -186,7 +186,7 @@ Kết quả chạy 2 s (PWM 80):
 ## 5. Nạp code và xem dữ liệu
 
 1. **Đóng mọi Serial Monitor** trước khi nạp (nếu không: `could not open port 'COM22': Access is denied`).
-2. **Kê bánh robot khỏi mặt đất** khi nạp hoặc reset (xem mục 8 – bánh trái có thể giật).
+2. **Kê bánh robot khỏi mặt đất** khi nạp code (chân Arduino thả nổi ~1 s trong lúc bootloader chạy).
 3. Nạp: nút **→ Upload** của PlatformIO, hoặc:
    ```powershell
    cd <thư mục dự án SIC>
@@ -237,6 +237,6 @@ Kết quả chạy 2 s (PWM 80):
 ## 8. Ghi chú đã biết
 
 - **D9 bị kéo lên HIGH khi ghi LOW** (đo ngày 16/11/2026) → ENA1 đã chuyển sang D8. Nên thử: không cắm gì vào D9, reset, xem D9 còn HIGH không. Nếu còn, chân D9 trên Mega đã hỏng.
-- **Bánh trái giật nhẹ khi reset / nạp code**: IN4 = D13 trùng LED mà bootloader nháy trong ~1 s đầu (encoder trái đếm ~400 xung). Luôn kê bánh khi nạp code.
+- **IN4 đã chuyển từ D13 sang A1** (16/11/2026). Khi còn ở D13 (trùng LED "L"), bootloader nháy LED làm bánh trái giật mỗi lần reset (encoder trái đếm ~400 xung). Sau khi chuyển sang A1: 3 lần reset liên tiếp, encoder trái đếm 0 ✅. Lệnh `G` / `6` in chân này là `D55` (= A1).
 - Dòng hướng dẫn của lệnh `K` trên Serial ghi "(1.8 s)" nhưng `K` thực tế chạy ~9 s.
 - Bảng hiệu chuẩn `K` chỉ nằm trong RAM – mất sau mỗi lần reset.

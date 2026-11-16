@@ -14,7 +14,7 @@
 //   --- Chan doan ---
 //   G         : bang trang thai GPIO (che do, muc ghi, muc doc lai)
 //   1..6      : giu RIENG 1 chan HIGH trong 5 s, cac chan khac LOW
-//               1=ENA1(D8) 2=IN1(D6) 3=IN2(D7) 4=ENA2(D10) 5=IN3(D12) 6=IN4(D13)
+//               1=ENA1(D8) 2=IN1(D6) 3=IN2(D7) 4=ENA2(D10) 5=IN3(D12) 6=IN4(A1 = D55)
 //   7         : giu D11 HIGH 5 s (D11 = IN2 theo so do cu) de do day IN2
 //   W         : theo doi encoder 30 s khi QUAY BANH BANG TAY (dong co tat)
 //   --- Dong bo toc do ---
@@ -42,7 +42,7 @@ void stopAll(const __FlashStringHelper *reason, bool quiet) {
 void printHelp() {
   Serial.println(F("=== ROBOT SIC - TEST DONG CO + CHAN DOAN + ENCODER + LINE ==="));
   Serial.println(F("!!! KE BANH ROBOT KHOI MAT DAT TRUOC KHI CHAY DONG CO !!!"));
-  Serial.println(F("XY-160D: kenh A ENA1=D8 IN1=D6 IN2=D7 | kenh B ENA2=D10 IN3=D12 IN4=D13 (D11 chi de do)"));
+  Serial.println(F("XY-160D: kenh A ENA1=D8 IN1=D6 IN2=D7 | kenh B ENA2=D10 IN3=D12 IN4=A1(D55) (D11 chi de do)"));
   Serial.print(F("Dong co TRAI = kenh "));
   Serial.print(LEFT_ON_CHANNEL_B ? 'B' : 'A');
   Serial.print(F(" | Dong co PHAI = kenh "));
