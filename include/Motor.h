@@ -19,6 +19,13 @@ bool motorRunExpired(unsigned long now);     // Da chay du RUN_LIMIT_MS?
 void motorRunProgress(unsigned long now);    // In tien trinh moi RUN_PRINT_MS
 void motorFinishRun(const __FlashStringHelper *reason, bool quiet);  // Phan cuoi cua stopAll()
 
+// ---- Chay tien 2 banh cho che do tu chay theo mau (LineLearning) ----
+// Tu choi (tra false) neu co chan bi khoa bao ve. PWM bi gioi han <= PWM_MAX_TEST.
+// Khong tu dung theo thoi gian: nguoi goi chiu trach nhiem gioi han thoi gian; motorsOff() de dung.
+bool motorDriveForward(uint8_t pwm);
+bool motorDriveCheck();           // Doc lai IN1..IN4 dang khop muc ghi? (false = loi driver/chap)
+bool motorIsDriving();            // Dang chay L/R/B hoac chay tien tu dong
+
 // ---- PWM cho lan chay sau (+ / -) ----
 uint8_t motorGetPwm();
 uint8_t motorAdjustPwm(bool up);  // Tra ve PWM moi (40..150)

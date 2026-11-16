@@ -12,15 +12,16 @@ static uint8_t pwmTest = PWM_START;
 static EncSnap runStartL, runStartR;
 
 // Chan doan
-static const uint8_t NUM_DIAG_PINS = 7;
+static const uint8_t NUM_DIAG_PINS = 6;
 static const uint8_t DIAG_PINS[NUM_DIAG_PINS] = {
-  DRV_ENA1, DRV_IN1, DRV_IN2, DRV_ENA2, DRV_IN3, DRV_IN4, OLD_IN2_PIN
+  DRV_ENA1, DRV_IN1, DRV_IN2, DRV_ENA2, DRV_IN3, DRV_IN4
 };
 // Chan dieu khien bi loi (ghi LOW ma doc HIGH luc khoi dong) -> chuyen INPUT de bao ve, khong dung
 // Chi so trung voi DIAG_PINS[0..5]: 0=ENA1 1=IN1 2=IN2 3=ENA2 4=IN3 5=IN4
 static bool drvFault[6] = {false, false, false, false, false, false};
 static int8_t diagIdx = -1;              // Chan dang duoc giu HIGH (-1 = khong)
 static unsigned long diagStart = 0;
+static bool autoDrive = false;           // Dang chay tien theo motorDriveForward()
 
 static const __FlashStringHelper *diagName(uint8_t i) {
   switch (i) {
@@ -29,8 +30,7 @@ static const __FlashStringHelper *diagName(uint8_t i) {
     case 2:  return F("IN2 ");
     case 3:  return F("ENA2");
     case 4:  return F("IN3 ");
-    case 5:  return F("IN4 ");
-    default: return F("D11 (IN2 so do cu)");
+    default: return F("IN4 ");
   }
 }
 
@@ -39,6 +39,7 @@ void motorsOff() {
   for (uint8_t i = 0; i < 6; i++) {
     if (!drvFault[i]) digitalWrite(DIAG_PINS[i], LOW);
   }
+  autoDrive = false;
 }
 
 void motorInit() {
@@ -55,7 +56,7 @@ void motorInit() {
       drvFault[i] = true;
     }
   }
-  // D11 (IN2 so do cu) de INPUT (tro khang cao) - khong dieu khien
+  // D9 (hong), D11 khong dung (de INPUT mac dinh sau reset) - xem config.h
 }
 
 bool sideFault(bool left) {
@@ -91,7 +92,8 @@ static void printPinState(uint8_t i) {
   bool isOut = (*portModeRegister(port) & mask) != 0;
   bool wr    = (*portOutputRegister(port) & mask) != 0;
   bool rd    = (*portInputRegister(port) & mask) != 0;
-  bool pwmOn = (pin == MOTOR_L_EN && runsLeft(runMode)) || (pin == MOTOR_R_EN && runsRight(runMode));
+  bool pwmOn = (pin == MOTOR_L_EN && runsLeft(runMode)) || (pin == MOTOR_R_EN && runsRight(runMode)) ||
+               (autoDrive && (pin == MOTOR_L_EN || pin == MOTOR_R_EN));
 
   Serial.print(F("  "));
   Serial.print(diagName(i));
@@ -176,7 +178,6 @@ void motorEndPinTest(const __FlashStringHelper *reason) {
   if (diagIdx < 0) return;
   uint8_t pin = DIAG_PINS[diagIdx];
   digitalWrite(pin, LOW);
-  if (pin == OLD_IN2_PIN) pinMode(pin, INPUT);   // Tra D11 ve tro khang cao
   Serial.print(F(">> Ket thuc thu chan "));
   Serial.print(diagName(diagIdx));
   Serial.print(F(" ("));
@@ -272,6 +273,36 @@ void motorRunProgress(unsigned long now) {
   }
 }
 
+// ---------------- Chay tien cho che do tu chay theo mau ----------------
+bool motorDriveForward(uint8_t pwm) {
+  if (sideFault(true) || sideFault(false)) return false;
+  if (pwm > PWM_MAX_TEST) pwm = PWM_MAX_TEST;
+  setDirections(true, true);
+  analogWrite(MOTOR_L_EN, pwm);
+  analogWrite(MOTOR_R_EN, pwm);
+  autoDrive = true;
+  return true;
+}
+
+// Chan OUTPUT dang ghi muc nao thi doc lai phai dung muc do (chap GND/5V -> sai)
+static bool pinReadsAsWritten(uint8_t pin) {
+  uint8_t port = digitalPinToPort(pin);
+  uint8_t mask = digitalPinToBitMask(pin);
+  if ((*portModeRegister(port) & mask) == 0) return false;          // Khong con la OUTPUT
+  bool wr = (*portOutputRegister(port) & mask) != 0;
+  bool rd = (*portInputRegister(port) & mask) != 0;
+  return wr == rd;
+}
+
+bool motorDriveCheck() {
+  return pinReadsAsWritten(MOTOR_L_INA) && pinReadsAsWritten(MOTOR_L_INB) &&
+         pinReadsAsWritten(MOTOR_R_INA) && pinReadsAsWritten(MOTOR_R_INB);
+}
+
+bool motorIsDriving() {
+  return autoDrive || runMode != RUN_NONE;
+}
+
 uint8_t motorGetPwm() {
   return pwmTest;
 }
@@ -291,10 +322,6 @@ void motorStartPinTest(uint8_t i) {
     return;
   }
   uint8_t pin = DIAG_PINS[i];
-  if (pin == OLD_IN2_PIN) {
-    digitalWrite(pin, LOW);
-    pinMode(pin, OUTPUT);
-  }
   digitalWrite(pin, HIGH);
   diagIdx = i;
   diagStart = millis();
@@ -305,7 +332,7 @@ void motorStartPinTest(uint8_t i) {
   Serial.print(pin);
   Serial.println(F(") = HIGH trong 5 s, MOI chan khac = LOW. Dong co KHONG duoc quay."));
   Serial.print(F("   Do tai chan "));
-  Serial.print(i == 6 ? F("IN2") : diagName(i));
+  Serial.print(diagName(i));
   Serial.println(F(" tren XY-160D so voi GND: dung la ~5 V; cac chan con lai ~0 V."));
   printPinState(i);
 }

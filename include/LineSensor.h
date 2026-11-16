@@ -9,3 +9,7 @@ bool lineTogglePrint();              // Lenh P: bat/tat in, tra ve trang thai mo
 bool lineToggleRange();              // Lenh D: bat/tat bang MIN/MAX/DELTA, tra ve trang thai moi
 void lineResetRange();               // Lenh X: xoa MIN/MAX
 bool linePrintEnabled();             // Dung cho bang huong dan (H)
+
+// Doc 8 mat cua 1 thanh (front = LINE TRUOC C8..C15, nguoc lai LINE SAU C0..C7) vao out[0..7].
+// Dung cung ham doc ADC voi che do in; khong in, khong doi MIN/MAX; chay ca khi in line dang tat.
+void lineReadBar(bool front, int out[]);

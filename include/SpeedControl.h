@@ -8,3 +8,4 @@ void speedCalibrationStart();                              // Lenh K. Nguoi goi 
 void speedSyncStart();                                     // Lenh T. Nguoi goi phai stopAll() truoc
 void speedControlStop(const __FlashStringHelper *reason);  // Huy K / ket thuc T neu dang chay
 void speedControlUpdate(unsigned long now);                // Goi moi vong loop()
+bool speedControlActive();                                 // K hoac T dang chay?

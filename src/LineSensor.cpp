@@ -138,3 +138,10 @@ void lineResetRange() {
 bool linePrintEnabled() {
   return linePrint;
 }
+
+void lineReadBar(bool front, int out[]) {
+  uint8_t base = front ? FRONT_BASE_CH : REAR_BASE_CH;
+  for (uint8_t i = 0; i < EYES_PER_LINE; i++) {
+    out[i] = readChannel(base + i);
+  }
+}

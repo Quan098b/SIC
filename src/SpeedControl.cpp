@@ -298,3 +298,7 @@ void speedControlUpdate(unsigned long now) {
   if (calActive)  updateCalibration(now);
   if (syncActive) updateSync(now);
 }
+
+bool speedControlActive() {
+  return calActive || syncActive;
+}

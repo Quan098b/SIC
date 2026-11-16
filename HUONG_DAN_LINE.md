@@ -54,11 +54,11 @@ Nhìn từ trên xuống, đầu robot hướng lên. S1 → S8 theo thứ tự 
 | **ENA1** | **D8** | PWM (Timer4). ⚠️ Đã chuyển từ D9 sang D8 – xem mục 8 |
 | IN1 | D6 | |
 | IN2 | D7 | |
-| ENA2 | D10 | PWM (Timer2) |
+| ENA2 | **D10** | PWM (Timer2). ⚠️ Xem mục 8 (D9 hỏng; dây ENA2 đang bị kéo lên 5V) |
 | IN3 | D12 | |
 | IN4 | **A1** (= D55) | ⚠️ Đã chuyển từ D13 sang A1 – xem mục 8 |
 
-Nguồn động cơ: 12 V vào XY-160D. D9 **không dùng** (để INPUT). D11 chỉ dùng cho lệnh chẩn đoán `7`.
+Nguồn động cơ: 12 V vào XY-160D. **D9 hỏng – không dùng.** D11 tốt, đang trống. **Không dùng D44–D46 cho ENA** (Timer5 đang lấy mẫu encoder, không phát PWM được – build sẽ báo lỗi).
 
 **Động cơ nào nối kênh nào** (xác minh bằng encoder ✅):
 
@@ -80,6 +80,16 @@ Nếu đấu lại dây, chỉ cần sửa `LEFT_ON_CHANNEL_B`, `MOTOR_L_REVERSE
 - Nguồn encoder 3,3–5 V, **GND encoder phải chung GND Mega**. Tín hiệu C1/C2 không được vượt 5 V.
 - D22/D24/D26/D28 không có ngắt ngoài trên Mega → đọc bằng **polling trong ngắt Timer5, 20 kHz**. Không dùng `attachInterrupt()`. Không dùng Timer5 / PWM D44–D46 cho việc khác.
 
+### 1.5 Nút học mẫu line
+
+| Nút | Chân | Chức năng |
+|---|---|---|
+| Nút TRƯỚC | **D51** | Học mẫu LINE TRƯỚC (C8–C15) trong 3 s |
+| Nút SAU | **D49** | Học mẫu LINE SAU (C0–C7) trong 3 s |
+
+- Mỗi nút nối **giữa chân và GND** (không cần điện trở, code bật `INPUT_PULLUP`; nhả = HIGH, nhấn = LOW).
+- D49 (ICP4, không dùng Timer4 input capture) / D51 (SPI MOSI, dự án không dùng SPI). Đã đổi từ D52/D53 sang D49/D51 theo dây thực tế. Code có kiểm tra lúc biên dịch: nếu đổi nút trùng chân đang dùng, build sẽ báo lỗi.
+
 ---
 
 ## 2. Cấu trúc mã nguồn
@@ -92,6 +102,7 @@ include/*.h, src/*.cpp:
   Motor          XY-160D, chạy thử L/R/B, chẩn đoán G và 1..7, khoá bảo vệ chân
   SpeedControl   tự lấy mẫu K, chạy đồng bộ T
   SerialCommand  nhận lệnh Serial, dừng khẩn cấp S, stopAll()
+  LineLearning   học mẫu line bằng nút D51 (trước) / D49 (sau), so khớp, chạy thử khi ARM
 src/main.cpp              chỉ setup() / loop()
 ```
 
@@ -115,11 +126,16 @@ Gõ ký tự rồi nhấn Enter, không phân biệt hoa/thường. Riêng **`S`
 | `W` | Theo dõi encoder khi **quay bánh bằng tay** (động cơ tắt) | 30 s |
 | `G` | Bảng trạng thái GPIO driver (ghi / đọc lại) | |
 | `1`…`6` | Giữ riêng 1 chân HIGH: 1=ENA1 2=IN1 3=IN2 4=ENA2 5=IN3 6=IN4 | 5 s |
-| `7` | Giữ D11 HIGH (dò dây IN2 sơ đồ cũ) | 5 s |
+| `A` | **ARM**: cho phép chạy thử khi MATCH (đang ARM: tái kích hoạt) | Cần mẫu hợp lệ |
+| `N` | **DISARM** (và xoá FAULT) | |
+| `M` | Trạng thái nút, mẫu, sai số từng mắt, MATCH, MOTOR, STATE | |
 | `P` | Bật/tắt in 16 mắt line mỗi 200 ms (mặc định TẮT) | |
 | `D` | Bật/tắt bảng MIN / MAX / DELTA line | |
 | `X` | Xoá MIN / MAX line | |
 | `H` | Hướng dẫn | |
+
+> Không có lệnh dạng chữ "DISARM"/"STATUS": chữ **S** trong đó sẽ kích hoạt dừng khẩn cấp ngay khi gõ.
+> Mọi lệnh L/R/B, K, T, W, 1–6, S và nút học mẫu đều **tự DISARM** để hai chế độ không cùng điều khiển động cơ.
 
 Định dạng in line:
 
@@ -213,6 +229,57 @@ Kết quả chạy 2 s (PWM 80):
 2. `T` – xem dòng "Tong xung ... lech = ... %".
 3. Chạy trên sàn thật thì gõ `K` lại trên sàn (tải khác với khi kê bánh).
 
+**Học mẫu line và chạy thử theo mẫu** (xem mục 6A)
+
+---
+
+## 6A. Học mẫu line bằng nút D51 / D49
+
+Đây là chế độ **kiểm tra nhận dạng mẫu**, chưa phải thuật toán bám line.
+
+### Học mẫu
+
+1. Đặt robot đứng yên trên mẫu cần học (ví dụ vạch xuất phát), đúng độ cao chạy.
+2. Nhấn **D51** để học LINE TRƯỚC, hoặc **D49** để học LINE SAU. Mỗi lần nhấn chỉ học 1 lần (giữ nút không lặp lại; chống dội 40 ms).
+3. Code dừng mọi động cơ / chế độ khác, rồi lấy mẫu liên tục **3000 ms** chỉ trên 8 kênh của thanh đó:
+   ```text
+   [LEARN FRONT] START 3000 ms (nut D51, kenh C8-C15) - dong co da dung, giu robot dung yen
+   [LEARN FRONT] So mau = ... trong 3000 ms
+   [LEARN FRONT] S1: tb=... lech chuan=... min=... max=... dung sai=...
+   ...
+   [LEARN FRONT] S8: ...
+   [LEARN FRONT] VALID -> da luu mau moi (RAM)        hoặc   INVALID -> GIU mau hop le truoc do
+   ```
+4. Mẫu **VALID** khi: ≥ 100 lần đọc, mỗi mắt lệch chuẩn ≤ 12 ADC, MAX−MIN ≤ 60 ADC, trung bình trong 5…1018 (không hở dây / bão hoà). Mẫu INVALID **không ghi đè** mẫu tốt trước đó. Hai mẫu TRƯỚC / SAU lưu độc lập, **chỉ trong RAM** (mất khi reset).
+5. Đang học mà nhấn nút còn lại → bỏ qua. Gõ `S` hoặc lệnh khác → huỷ học, giữ mẫu cũ.
+
+### So khớp
+
+- Mỗi 20 ms đọc thanh có mẫu hợp lệ. Mỗi mắt có **dung sai riêng**:
+  `dung_sai = max(4 × lệch chuẩn, 15 % × trung bình, 15 ADC)`;
+  sai số chuẩn hoá `e = |giá trị − trung bình| / dung_sai`.
+- Một lần đọc khớp khi **mọi** mắt có `e ≤ 1`. Cần **5 lần liên tiếp** (~100 ms) để thành MATCH, 5 lần sai liên tiếp để mất MATCH.
+- Khi có thay đổi, in:
+  ```text
+  ---- LINE PATTERN ----
+  FRONT: MATCH (sai so chuan hoa lon nhat = 0.42)
+  REAR: NO MATCH (chua co mau hop le)
+  MOTOR: STOP
+  STATE: DISARMED
+  ```
+- Theo dõi tạm dừng khi K/T hoặc L/R/B đang chạy.
+
+### Chạy thử theo mẫu (chỉ khi ARM)
+
+1. Mặc định sau reset: **DISARMED**, chưa có mẫu → động cơ luôn dừng.
+2. Gõ `A` để **ARM** (cần ít nhất 1 mẫu hợp lệ, không FAULT). Nếu robot đang MATCH sẵn lúc ARM, sẽ **chưa chạy**: phải mất mẫu rồi MATCH lại, hoặc gõ `A` lần nữa.
+3. Khi `MATCH TRƯỚC || MATCH SAU`: 2 bánh tiến cùng chiều, **PWM 80**, tối đa **2 s**.
+4. Dừng khi: hết 2 s; mất MATCH (~100 ms xác nhận); gõ `S` / `N` / bất kỳ lệnh chế độ khác; nhấn nút học mẫu.
+5. Sau mỗi lần chạy phải **mất MATCH rồi MATCH lại** (hoặc gõ `A`) mới chạy tiếp – không tự chạy liên tục.
+6. Chuyển **FAULT** (dừng + khoá) khi: chân driver bị khoá bảo vệ; chân IN đọc lại sai; sau 0,6 s mà một bánh có < 150 xung tiến; một bánh < 100 xung trong cửa sổ 200 ms; > 20 chuyển trạng thái encoder lỗi. Gõ `N` để xoá FAULT.
+
+Mọi thông số nằm trong `include/config.h` (nhóm "Hoc mau line").
+
 ---
 
 ## 7. Xử lý sự cố
@@ -229,6 +296,10 @@ Kết quả chạy 2 s (PWM 80):
 | Động cơ quay nhưng encoder 0 xung | Nguồn encoder, **GND encoder chưa chung GND Mega**, dây C1/C2 |
 | Encoder chỉ có xung ở C1 hoặc C2 | Hở dây kênh còn lại |
 | `K` báo `[LOI] Bang khong hop le` | Bánh kẹt, nguồn 12 V yếu |
+| Nhấn D51/D49 không có `[LEARN ...] START` | Gõ `M`: nếu nút luôn `NHA (HIGH)` khi đang nhấn → dây nút hở / chưa nối GND |
+| `[LEARN ...] INVALID` | Robot bị rung/di chuyển khi học, ánh sáng thay đổi, dây cảm biến lỏng |
+| Không bao giờ MATCH | Độ cao / ánh sáng khác lúc học → học lại; gõ `M` xem mắt nào có sai số lớn |
+| `STATE: FAULT` | Đọc dòng `[AUTO] FAULT: ...`, sửa nguyên nhân, gõ `N` |
 | Upload báo `Access is denied` | Serial Monitor đang mở COM22 → đóng hết terminal Monitor |
 | VS Code gạch đỏ `uint8_t`, `Serial`, hàm module… nhưng build SUCCESS | Lỗi IntelliSense → Ctrl+Shift+P → *PlatformIO: Rebuild IntelliSense Index* |
 
@@ -236,7 +307,9 @@ Kết quả chạy 2 s (PWM 80):
 
 ## 8. Ghi chú đã biết
 
-- **D9 bị kéo lên HIGH khi ghi LOW** (đo ngày 16/11/2026) → ENA1 đã chuyển sang D8. Nên thử: không cắm gì vào D9, reset, xem D9 còn HIGH không. Nếu còn, chân D9 trên Mega đã hỏng.
+- **D9 bị kéo lên HIGH khi ghi LOW** → ENA1 đã chuyển sang D8. Đã xác nhận D9 hỏng (xem dưới).
 - **IN4 đã chuyển từ D13 sang A1** (16/11/2026). Khi còn ở D13 (trùng LED "L"), bootloader nháy LED làm bánh trái giật mỗi lần reset (encoder trái đếm ~400 xung). Sau khi chuyển sang A1: 3 lần reset liên tiếp, encoder trái đếm 0 ✅. Lệnh `G` / `6` in chân này là `D55` (= A1).
+- **Kiểm tra 16/11/2026 khi rút dây ENA2:** D10, D11 đọc LOW/HIGH đúng (chân tốt); **D9 vẫn đọc HIGH khi ghi LOW dù không cắm gì → chân D9 của Mega đã hỏng** (nhiều khả năng do bị ép với 5V trước khi có cơ chế bảo vệ).
+- **Dây ENA2 / XY-160D đang nối 5V:** D10, D11 chỉ bị kéo HIGH khi cắm dây ENA2. Phải tháo jumper ENA2→5V hoặc thay dây trước khi cắm ENA2 vào **D10**; nếu không, động cơ trái bị khoá bảo vệ.
 - Dòng hướng dẫn của lệnh `K` trên Serial ghi "(1.8 s)" nhưng `K` thực tế chạy ~9 s.
 - Bảng hiệu chuẩn `K` chỉ nằm trong RAM – mất sau mỗi lần reset.

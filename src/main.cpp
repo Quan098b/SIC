@@ -5,6 +5,7 @@
 #include "Motor.h"
 #include "SpeedControl.h"
 #include "SerialCommand.h"
+#include "LineLearning.h"
 
 // ============================================================================
 // Robot SIC - Arduino Mega 2560 - Serial 115200
@@ -15,6 +16,7 @@
 //           Motor           - XY-160D, chay thu L/R/B, chan doan G/1..7
 //           SpeedControl    - tu lay mau K, chay dong bo T
 //           SerialCommand   - lenh Serial, dung khan cap S, stopAll()
+//           LineLearning    - hoc mau line bang nut D51 (truoc) / D49 (sau), so khop, chay thu khi ARM
 //
 // AN TOAN:
 //  - Moi chan dieu khien dong co = LOW khi khoi dong / reset (motorInit() chay TRUOC TIEN).
@@ -34,6 +36,9 @@ void setup() {
 
   // 3) Encoder
   encoderInit();
+
+  // 4) Nut hoc mau (mac dinh DISARMED, chua co mau -> dong co dung)
+  learnInit();
 
   Serial.begin(SERIAL_BAUD);
   printHelp();
@@ -57,4 +62,16 @@ void loop() {
   motorDiagUpdate(now);
   encoderWatchUpdate(now);
   lineUpdate(now);
+
+  // Nut hoc mau: dung moi thu (ke ca dong co dang chay) roi moi bat dau hoc
+  int8_t button = learnPollButtons(now);
+  if (button >= 0) {
+    if (learnIsLearning()) {
+      learnIgnorePress(button == 0);
+    } else {
+      stopAll(F("nut hoc mau"), true);
+      learnStart(button == 0);
+    }
+  }
+  learnUpdate(now, speedControlActive() || motorRunActive());
 }
