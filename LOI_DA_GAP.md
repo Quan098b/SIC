@@ -31,6 +31,7 @@ Mọi kết luận dưới đây đều dựa trên số liệu đo thật trên
 | 20 | **Nhấn D36/D37 kết thúc ngay** (`sau 14 ms`, `4294967295 ms`) | Tràn số khi trừ thời gian (`now` cũ hơn mốc bắt đầu) | ✅ Đã sửa code – ⚠️ **chưa nạp / chưa thử lại** |
 | 21 | Chế độ thử không bao giờ thấy line nếu nhấn D37 khi robot đang trên line | Mức "trắng" lấy lúc nhấn nút → lấy nhầm màu đen | ✅ Đã sửa code – ⚠️ **chưa nạp / chưa thử lại** |
 | 22 | Bám line 10 s: bánh trái đếm gấp ~1,9 lần bánh phải | Chưa rõ (robot quay vòng hay động cơ lệch) | ❓ Chưa kiểm tra |
+| 23 | **Hiệu chuẩn D36 INVALID dù đặt line che cả 8 mắt; D37 trên vạch đen bánh không quay** | Code cũ lấy MAX/MIN trong 1 lần đo → chỉ thấy đen thì "trắng" = đen; chế độ thử lấy số đọc lúc nhấn D37 làm "trắng" | ✅ Viết lại: hiệu chuẩn 2 bước ĐEN/TRẮNG – ⚠️ **chưa hiệu chuẩn / chạy thật** |
 
 ---
 
@@ -148,6 +149,17 @@ Mọi kết luận dưới đây đều dựa trên số liệu đo thật trên
 ### 22. Bánh trái đếm gấp ~1,9 lần bánh phải
 - Lần chạy thử 10 s (đi thẳng khi không thấy line): `xung TRAI=48841 PHAI=25925`, PWM trung bình 2 bên ~80.
 - Chưa kiểm tra: robot quay vòng trên sàn hay 2 động cơ lệch. Thử `B` / `K` / `T` để so sánh.
+
+### 23. Hiệu chuẩn sai khi line che cả 8 mắt – ĐÃ VIẾT LẠI, CHƯA CHẠY THẬT
+- **Triệu chứng:** đặt vạch đen che cả 8 mắt, nhấn D36 → chênh 4–60 → INVALID. Nhấn D37 khi đang trên vạch đen → bánh không quay.
+- **Nguyên nhân trong code cũ:** (1) D36 lấy MAX làm trắng / MIN làm đen trong cùng 1 lần đo → nếu chỉ thấy đen thì "trắng" cũng là đen; (2) bắt buộc **mọi** mắt chênh ≥ 80; (3) chế độ thử lấy số đọc lúc nhấn D37 làm "trắng" → đang trên đen thì độ tụt = 0. Lỗi #21 là cách vá trước đó, đã bỏ.
+- **Cách mới (`src/LineFollow.cpp`, EEPROM version 2 – dữ liệu cũ bị bỏ qua):**
+  - **D36 lần 1** trên **vạch đen** → trung bình + lệch chuẩn 3 s, lưu EEPROM. **D36 lần 2** (trong 60 s) trên **nền trắng** → lưu EEPROM. Không suy diễn trắng từ đen, không dùng giá trị mặc định.
+  - Mỗi mắt đánh giá riêng: loại nếu sát 0/1023, lệch chuẩn > 40, hoặc |trắng − đen| < 40 / < 4 × lệch chuẩn. Cần ≥ 3 mắt hợp lệ mới cho chạy.
+  - Ngưỡng riêng từng mắt, hysteresis BẬT 60 % / TẮT 40 %, lọc EMA, xác nhận 3 chu kỳ 10 ms.
+  - D37: mức trắng **chỉ** lấy từ hiệu chuẩn → đang trên vạch đen lúc nhấn vẫn thấy line và quay ngay. Vị trí có trọng số 8 mắt → PD. Chế độ thử: mất line → 2 bánh dừng chờ.
+  - LineLearning không đồng thời điều khiển động cơ: `stopAll()` tắt ARM / auto-run trước khi hiệu chuẩn / chạy; `learnUpdate` bỏ qua khi `lfBusy()`.
+- **Đã kiểm tra trên robot:** build + nạp OK; khởi động báo "phien ban cu -> hieu chuan lai"; `F` từ chối đúng khi chưa có mẫu. **Chưa** hiệu chuẩn 2 bước / chưa chạy bánh với code mới.
 
 ---
 

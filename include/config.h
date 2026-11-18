@@ -112,51 +112,52 @@ const uint8_t BUTTON_RUN   = 37;              // Bat dau / dung bam line
 const unsigned long BUTTON_DEBOUNCE_MS = 40;  // Chong doi 30..50 ms
 
 // ---------------- Bam line bang thanh TRUOC (LineFollow) ----------------
-// Hieu chuan (nut D36): trong LF_CAL_MS, keo thanh truoc qua lai ngang vach den de MOI mat thay
-// ca trang lan den. Luu MAX (trang) / MIN (den) tung mat. Mat nao chenh < LF_MIN_CONTRAST -> INVALID.
-const unsigned long LF_CAL_MS        = 4000;
-const int           LF_MIN_CONTRAST  = 80;     // ADC: trang - den toi thieu moi mat
-// Vi tri line: do den chuan hoa d = (trang - x) / (trang - den), 0..1; vi tri = trung binh co
-// trong so cua (i - 3.5): -3.5 = lech han ve S1 (trai), +3.5 = lech han ve S8 (phai).
-const float         LF_DETECT        = 0.5f;   // Thay line khi it nhat 1 mat co d >= 0.5
-const float         LF_NOISE         = 0.15f;  // d < 0.15 coi nhu nen trang (bo nhieu)
+// HIEU CHUAN 2 BUOC bang nut D36 (moi buoc lay TRUNG BINH + LECH CHUAN trong LF_CAL_MS, luu EEPROM ngay):
+//   Buoc 1 - DEN  : dat thanh truoc TREN VACH DEN (che ca 8 mat), nhan D36.
+//   Buoc 2 - TRANG: trong LF_CAL_WAIT_MS sau buoc 1, dat thanh truoc TREN NEN TRANG, nhan D36 lan nua.
+//   Qua LF_CAL_WAIT_MS / lenh khac / nut D37 -> lan nhan D36 tiep theo lai la buoc DEN.
+// Moi mat danh gia rieng; mat hong / nhieu / tuong phan thap bi LOAI, khong lam hong ca hieu chuan.
+// Chay (D37) chi khi da co CA mau den va trang, va so mat hop le >= LF_MIN_VALID_EYES.
+const unsigned long LF_CAL_MS          = 3000;
+const unsigned long LF_CAL_WAIT_MS     = 60000;
+const uint16_t      LF_CAL_MIN_SAMPLES = 100;   // It hon -> buoc do khong hop le
+const uint16_t      LF_CAL_MAX_SAMPLES = 1500;  // Gioi han tich luy (khong tran tong binh phuong)
+const int           LF_EYE_MIN_CONTRAST = 40;   // |trang - den| toi thieu (ADC)
+const float         LF_EYE_NOISE_RATIO  = 4.0f; // |trang - den| >= 4 x lech chuan lon nhat cua mat do
+const uint8_t       LF_EYE_MAX_STD      = 40;   // Lech chuan (trang hoac den) lon hon -> mat NHIEU, loai
+const int           LF_ADC_RAIL_LO      = 5;    // Ca trang lan den <= 5 hoac >= 1018 -> nghi day ho / chap
+const int           LF_ADC_RAIL_HI      = 1018;
+const uint8_t       LF_MIN_VALID_EYES   = 3;    // It hon -> khong cho chay
+// Phat hien line tung mat: d = (x - trang) / (den - trang), 0 = trang, 1 = den (dung ca khi den > trang).
+const float         LF_EMA     = 0.4f;          // Loc so doc moi chu ky (0..1, nho = muot hon)
+constexpr float         LF_ON      = 0.6f;          // d >= 0.6 -> mat BAT (thay den)
+constexpr float         LF_OFF     = 0.4f;          // d <= 0.4 -> mat TAT (hysteresis)
+const float         LF_NOISE   = 0.15f;         // d < 0.15 khong dua vao tinh vi tri
+const uint8_t       LF_CONFIRM = 3;             // So chu ky lien tiep de xac nhan thay / mat line
+// Vi tri = trung binh co trong so d cua (i - 3.5): -3.5 = S1 (trai) .. +3.5 = S8 (phai).
 // Dieu khien PD (CHUA chinh tren duong dua that - can tinh chinh KP/KD/PWM)
 const unsigned long LF_PERIOD_MS     = 10;     // Chu ky dieu khien
 const uint8_t       LF_BASE_PWM      = 80;     // PWM nen 2 banh
 const uint8_t       LF_MAX_PWM       = 140;    // Tran PWM moi banh (<= PWM_MAX_TEST)
 const float         LF_KP            = 20.0f;  // PWM / don vi vi tri
 const float         LF_KD            = 60.0f;  // PWM / (thay doi vi tri moi chu ky)
-// CHE DO THU (18/11/2026, nguoi dung yeu cau "doc duoc la banh quay truoc da"):
-//   - Hieu chuan yeu van chap nhan (noi khoang trang/den toi thieu = LF_MIN_CONTRAST).
-//   - Chua hieu chuan -> dung mac dinh LF_TEST_WHITE / LF_TEST_BLACK.
-//   - Muc TRANG tham chieu tung mat = lon nhat cua: hieu chuan EEPROM, so doc luc nhan D37, so doc lon nhat khi chay
-//     (robot dang dung tren line luc nhan D37 van nhan ra line).
-//   - Mat nao TUT xuong >= LF_TEST_DROP_PCT % va >= LF_TEST_DROP_MIN so voi muc trang -> THAY LINE DEN -> banh quay.
-//   - Khong thay line -> banh DUNG, cho line (khong ket thuc lan chay).
-//   - Moi lan chay toi da LF_TEST_MAX_RUN_MS. Van dung bang nut / S / banh khong quay.
-// Dat false de quay lai che do chat che.
+// CHE DO THU: khong thay line -> 2 banh DUNG va CHO line (khong ket thuc lan chay), thay lai -> chay tiep.
+// false: khong thay line luc nhan D37 -> tu choi; mat line qua LF_LOST_MS -> ket thuc lan chay.
 const bool          LF_TEST_MODE       = true;
 const unsigned long LF_TEST_MAX_RUN_MS = 60000;  // Gom ca thoi gian dung cho line
-const int           LF_TEST_WHITE      = 800;
-const int           LF_TEST_BLACK      = 100;
-const uint8_t       LF_TEST_BASE_READS = 20;     // So lan doc lay muc nen (~100 ms)
-const int           LF_TEST_DROP_MIN   = 50;     // Tut toi thieu (don vi ADC)
-const int           LF_TEST_DROP_PCT   = 30;     // Tut toi thieu (% muc trang)
-const float         LF_TEST_EMA        = 0.3f;   // Lam muot so doc moi chu ky 10 ms (0..1, nho = muot hon)
-const uint8_t       LF_TEST_IGNORE     = 0x02;   // Bit i = bo mat S(i+1). 0x02 = bo S2 (kenh C1 nhieu ~250)
-const uint8_t       LF_TEST_CONFIRM    = 3;      // So chu ky 10 ms lien tiep moi tinh la thay / mat line
 // An toan
-const unsigned long LF_LOST_MS        = 300;   // Mat line qua thoi gian nay -> dung
-const unsigned long LF_MAX_RUN_MS     = 30000; // Moi lan chay toi da 30 s
-const unsigned long LF_STALL_CHECK_MS = 1000;  // Sau thoi gian nay bat dau kiem tra banh co quay
+const unsigned long LF_LOST_MS        = 300;   // (Che do thuong) mat line qua thoi gian nay -> dung
+const unsigned long LF_MAX_RUN_MS     = 30000; // (Che do thuong) moi lan chay toi da 30 s
+const unsigned long LF_STALL_CHECK_MS = 1000;  // Sau khi bat dau quay bao lau thi kiem tra banh co quay
 const unsigned long LF_STALL_WINDOW_MS = 500;
 const long          LF_STALL_MIN_COUNTS = 60;  // Tong xung 2 banh moi cua so it hon -> ket/mat nguon
 const unsigned long LF_PRINT_MS       = 250;   // In trang thai khi chay
-// EEPROM hieu chuan bam line (sau vung mau LineLearning)
+// EEPROM hieu chuan bam line (sau vung mau LineLearning). Version 2: mau den/trang + lech chuan.
 const int      EEPROM_LF_ADDR    = 256;
 const uint16_t EEPROM_LF_MAGIC   = 0x4C46;     // "LF"
-const uint8_t  EEPROM_LF_VERSION = 1;
+const uint8_t  EEPROM_LF_VERSION = 2;
 static_assert(LF_MAX_PWM <= PWM_MAX_TEST && LF_BASE_PWM <= LF_MAX_PWM, "PWM bam line vuot muc an toan");
+static_assert(LF_OFF < LF_ON && LF_ON <= 1.0f && LF_OFF > 0.0f, "Hysteresis bam line sai");
 
 // Hoc mau: lay mau lien tuc dung LEARN_MS, roi kiem tra do on dinh tung mat
 const unsigned long LEARN_MS        = 3000;

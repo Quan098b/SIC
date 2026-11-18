@@ -69,8 +69,9 @@ void loop() {
   // Nut: 0 = D36 hieu chuan line truoc, 1 = D37 chay / dung bam line
   int8_t button = learnPollButtons(now);
   if (button == 0) {
+    bool whiteStep = lfCalNextIsWhite();    // Doc TRUOC stopAll (stopAll xoa trang thai cho buoc TRANG)
     stopAll(F("nut hieu chuan"), true);     // Dung moi thu (ke ca dang chay) truoc khi hieu chuan
-    lfCalibrateStart();
+    lfCalibrateStart(whiteStep);
   } else if (button == 1) {
     if (lfRunning()) {
       stopAll(F("nut chay"), false);
