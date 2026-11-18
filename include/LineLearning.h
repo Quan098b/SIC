@@ -18,6 +18,8 @@ void learnUpdate(unsigned long now, bool otherModeBusy);
 // Goi tu stopAll(): huy hoc mau (giu mau cu), dung chay tu dong, DISARM. Khong xoa FAULT.
 void learnStop(const __FlashStringHelper *reason);
 
+void learnLoadSaved();    // Sau Serial.begin(): nap mau tu EEPROM (khong ARM)
+void learnClearSaved();   // Lenh C: xoa mau RAM + EEPROM. Nguoi goi phai stopAll() truoc
 bool learnIsArmed();
 bool learnReadyToArm();   // Co mau hop le, khong FAULT, khong dang hoc
 void learnArm();          // Lenh A (khi dang ARMED: tai kich hoat)

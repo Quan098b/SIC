@@ -1,4 +1,6 @@
 #include "LineLearning.h"
+#include <EEPROM.h>
+#include <stddef.h>
 #include "config.h"
 #include "LineSensor.h"
 #include "Encoder.h"
@@ -13,7 +15,7 @@ static LearnState state = ST_DISARMED;
 static const uint8_t BAR_FRONT = 0;
 static const uint8_t BAR_REAR  = 1;
 
-// Mau tham chieu da hoc (chi trong RAM)
+// Mau tham chieu da hoc (RAM; mau VALID duoc luu them vao EEPROM, nap lai khi khoi dong)
 struct LinePattern {
   bool     valid;
   uint16_t samples;
@@ -24,6 +26,88 @@ struct LinePattern {
   int      mx[EYES_PER_LINE];
 };
 static LinePattern pattern[2];
+static bool fromEeprom[2] = {false, false};   // Mau hien tai duoc nap tu EEPROM (khong phai vua hoc)
+
+// Dung sai chuan hoa 1 mat - tinh tu thong so hien tai trong config.h
+static float tolFor(float mean, float stdv) {
+  float t = MATCH_SIGMA_K * stdv;
+  float r = MATCH_REL_TOL * mean;
+  if (r > t) t = r;
+  if (MATCH_MIN_TOL_ADC > t) t = MATCH_MIN_TOL_ADC;
+  return t;
+}
+
+// ---------------- Luu / nap mau EEPROM ----------------
+struct StoredPattern {
+  uint16_t magic;
+  uint8_t  version;
+  uint8_t  bar;
+  uint8_t  eyes;
+  uint16_t samples;
+  float    mean[EYES_PER_LINE];
+  float    stdv[EYES_PER_LINE];
+  int16_t  mn[EYES_PER_LINE];
+  int16_t  mx[EYES_PER_LINE];
+  uint16_t check;                  // Fletcher-16 cua moi byte phia truoc
+};
+static_assert(sizeof(StoredPattern) <= (size_t)EEPROM_PATTERN_STRIDE, "StoredPattern lon hon vung EEPROM");
+static_assert(EEPROM_PATTERN_ADDR + 2 * EEPROM_PATTERN_STRIDE <= 4096, "Vuot dung luong EEPROM Mega");
+
+static uint16_t fletcher16(const uint8_t *data, size_t len) {
+  uint16_t s1 = 0, s2 = 0;
+  for (size_t i = 0; i < len; i++) {
+    s1 = (s1 + data[i]) % 255;
+    s2 = (s2 + s1) % 255;
+  }
+  return (uint16_t)((s2 << 8) | s1);
+}
+
+static int eepromAddr(uint8_t bar) { return EEPROM_PATTERN_ADDR + bar * EEPROM_PATTERN_STRIDE; }
+
+static void savePatternToEeprom(uint8_t bar) {
+  StoredPattern s;
+  memset(&s, 0, sizeof(s));
+  s.magic = EEPROM_PATTERN_MAGIC;
+  s.version = EEPROM_PATTERN_VERSION;
+  s.bar = bar;
+  s.eyes = EYES_PER_LINE;
+  s.samples = pattern[bar].samples;
+  for (uint8_t i = 0; i < EYES_PER_LINE; i++) {
+    s.mean[i] = pattern[bar].mean[i];
+    s.stdv[i] = pattern[bar].stdv[i];
+    s.mn[i]   = pattern[bar].mn[i];
+    s.mx[i]   = pattern[bar].mx[i];
+  }
+  s.check = fletcher16((const uint8_t *)&s, offsetof(StoredPattern, check));
+  EEPROM.put(eepromAddr(bar), s);                       // put() chi ghi byte thay doi (update)
+}
+
+// 0 = khong co mau luu, 1 = nap OK, 2 = du lieu loi / khong hop le
+static uint8_t loadPatternFromEeprom(uint8_t bar) {
+  StoredPattern s;
+  EEPROM.get(eepromAddr(bar), s);
+  if (s.magic != EEPROM_PATTERN_MAGIC) return 0;
+  if (s.version != EEPROM_PATTERN_VERSION || s.bar != bar || s.eyes != EYES_PER_LINE) return 2;
+  if (s.check != fletcher16((const uint8_t *)&s, offsetof(StoredPattern, check))) return 2;
+  if (s.samples < LEARN_MIN_SAMPLES) return 2;
+  LinePattern p;
+  p.samples = s.samples;
+  for (uint8_t i = 0; i < EYES_PER_LINE; i++) {
+    // Kiem tra lai bang cung tieu chi VALID cua luc hoc
+    if (!(s.stdv[i] >= 0.0f && s.stdv[i] <= LEARN_MAX_STD_ADC)) return 2;   // cung loai NaN
+    if (!(s.mean[i] >= LEARN_MIN_MEAN_ADC && s.mean[i] <= LEARN_MAX_MEAN_ADC)) return 2;
+    if (s.mx[i] - s.mn[i] > LEARN_MAX_SPAN_ADC || s.mx[i] < s.mn[i]) return 2;
+    p.mean[i] = s.mean[i];
+    p.stdv[i] = s.stdv[i];
+    p.mn[i] = s.mn[i];
+    p.mx[i] = s.mx[i];
+    p.tol[i] = tolFor(p.mean[i], p.stdv[i]);
+  }
+  p.valid = true;
+  pattern[bar] = p;
+  fromEeprom[bar] = true;
+  return 1;
+}
 
 // Theo doi so khop tung thanh
 struct BarMonitor {
@@ -46,8 +130,8 @@ struct Button {
   unsigned long lastChange;
 };
 static Button buttons[2] = {
-  {BUTTON_FRONT, true, true, 0},
-  {BUTTON_REAR,  true, true, 0},
+  {BUTTON_LEARN, true, true, 0},
+  {BUTTON_RUN,  true, true, 0},
 };
 
 // Tich luy khi hoc mau (lay chenh lech so voi mau dau de tong binh phuong nho, chinh xac)
@@ -132,6 +216,9 @@ static void printStatusIfChanged() {
 
 // ---------------- Nut nhan ----------------
 void learnInit() {
+  resetMonitor(BAR_FRONT);
+  resetMonitor(BAR_REAR);
+  if (!BUTTONS_ENABLED) return;                // Nut chua noi: khong cau hinh chan nao
   for (uint8_t i = 0; i < 2; i++) {
     pinMode(buttons[i].pin, INPUT_PULLUP);
   }
@@ -143,11 +230,10 @@ void learnInit() {
     buttons[i].lastRaw = raw;
     buttons[i].lastChange = now;
   }
-  resetMonitor(BAR_FRONT);
-  resetMonitor(BAR_REAR);
 }
 
 int8_t learnPollButtons(unsigned long now) {
+  if (!BUTTONS_ENABLED) return -1;
   int8_t event = -1;
   for (uint8_t i = 0; i < 2; i++) {
     Button &b = buttons[i];
@@ -169,7 +255,7 @@ void learnIgnorePress(bool front) {
   Serial.print(F("[LEARN] Dang hoc "));
   Serial.print(learnBar == BAR_FRONT ? F("LINE TRUOC") : F("LINE SAU"));
   Serial.print(F(" -> bo qua nut D"));
-  Serial.println(front ? BUTTON_FRONT : BUTTON_REAR);
+  Serial.println(front ? BUTTON_LEARN : BUTTON_RUN);
 }
 
 // ---------------- Hoc mau ----------------
@@ -188,8 +274,10 @@ void learnStart(bool front) {
   Serial.print(F("START "));
   Serial.print(LEARN_MS);
   Serial.print(F(" ms (nut D"));
-  Serial.print(front ? BUTTON_FRONT : BUTTON_REAR);
-  Serial.print(front ? F(", kenh C8-C15)") : F(", kenh C0-C7)"));
+  Serial.print(front ? BUTTON_LEARN : BUTTON_RUN);
+  Serial.print(F(", kenh C"));
+  Serial.print(front ? FRONT_BASE_CH : REAR_BASE_CH);
+  Serial.print(F("..+7)"));
   Serial.println(F(" - dong co da dung, giu robot dung yen"));
 }
 
@@ -215,11 +303,7 @@ static void finishLearning(unsigned long now) {
     cand.stdv[i] = sqrt(var);
     cand.mn[i] = accMin[i];
     cand.mx[i] = accMax[i];
-    float t = MATCH_SIGMA_K * cand.stdv[i];
-    float r = MATCH_REL_TOL * cand.mean[i];
-    if (r > t) t = r;
-    if (MATCH_MIN_TOL_ADC > t) t = MATCH_MIN_TOL_ADC;
-    cand.tol[i] = t;
+    cand.tol[i] = tolFor(cand.mean[i], cand.stdv[i]);
 
     bool eyeOk = true;
     Serial.print(barTag(bar));
@@ -253,8 +337,12 @@ static void finishLearning(unsigned long now) {
   if (ok) {
     cand.valid = true;
     pattern[bar] = cand;
+    fromEeprom[bar] = false;
     resetMonitor(bar);
-    Serial.println(F("VALID -> da luu mau moi (RAM)"));
+    savePatternToEeprom(bar);
+    Serial.print(F("VALID -> da luu mau moi (RAM + EEPROM, kiem tra doc lai: "));
+    Serial.println(loadPatternFromEeprom(bar) == 1 ? F("OK)") : F("LOI!)"));
+    fromEeprom[bar] = false;                           // Van la mau vua hoc
   } else {
     Serial.print(F("INVALID"));
     if (accN < LEARN_MIN_SAMPLES) {
@@ -456,6 +544,39 @@ bool learnReadyToArm() {
   return state != ST_LEARNING && state != ST_FAULT && anyPatternValid();
 }
 
+// Goi sau Serial.begin(): nap 2 mau tu EEPROM. KHONG ARM (van DISARMED, dong co dung).
+void learnLoadSaved() {
+  for (uint8_t bar = 0; bar < 2; bar++) {
+    uint8_t r = loadPatternFromEeprom(bar);
+    Serial.print(F("[EEPROM] Mau "));
+    Serial.print(bar == BAR_FRONT ? F("LINE TRUOC: ") : F("LINE SAU: "));
+    if (r == 1) {
+      Serial.print(F("DA NAP ("));
+      Serial.print(pattern[bar].samples);
+      Serial.println(F(" lan doc)"));
+    } else if (r == 0) {
+      Serial.println(F("chua co mau luu"));
+    } else {
+      Serial.println(F("du lieu loi/khong hop le -> bo qua (hoc lai bang nut)"));
+    }
+    resetMonitor(bar);
+  }
+  if (anyPatternValid()) Serial.println(F("[EEPROM] Trang thai DISARMED - go A de ARM."));
+}
+
+// Lenh C: xoa ca 2 mau (RAM + EEPROM). Nguoi goi phai stopAll() truoc.
+void learnClearSaved() {
+  for (uint8_t bar = 0; bar < 2; bar++) {
+    EEPROM.put(eepromAddr(bar), (uint16_t)0xFFFF);   // Xoa magic -> khong con mau hop le
+    pattern[bar].valid = false;
+    fromEeprom[bar] = false;
+    resetMonitor(bar);
+  }
+  if (state != ST_LEARNING) state = ST_DISARMED;
+  lastStatusKey = 0xFF;
+  Serial.println(F(">> Da xoa mau LINE TRUOC va LINE SAU (RAM + EEPROM)."));
+}
+
 void learnArm() {
   if (state == ST_LEARNING) {
     Serial.println(F(">> Khong ARM duoc: dang hoc mau."));
@@ -466,11 +587,8 @@ void learnArm() {
     return;
   }
   if (!anyPatternValid()) {
-    Serial.print(F(">> Khong ARM duoc: chua co mau hop le (nhan D"));
-    Serial.print(BUTTON_FRONT);
-    Serial.print(F(" / D"));
-    Serial.print(BUTTON_REAR);
-    Serial.println(F(" de hoc). Dong co tiep tuc dung."));
+    // Nut D36/D37 hien dung cho bam line (LineFollow), khong con hoc mau MATCH
+    Serial.println(F(">> Khong ARM duoc: chua co mau MATCH hop le. Dong co tiep tuc dung."));
     return;
   }
   if (state == ST_ARMED) {
@@ -508,10 +626,11 @@ void learnDisarm() {
 }
 
 void learnPrintStatus() {
-  for (uint8_t i = 0; i < 2; i++) {
+  if (!BUTTONS_ENABLED) Serial.println(F("[NUT] Nut CHUA NOI (BUTTONS_ENABLED = false)"));
+  for (uint8_t i = 0; BUTTONS_ENABLED && i < 2; i++) {
     Serial.print(F("[NUT] D"));
     Serial.print(buttons[i].pin);
-    Serial.print(i == 0 ? F(" (hoc TRUOC): ") : F(" (hoc SAU): "));
+    Serial.print(i == 0 ? F(" (hieu chuan line truoc): ") : F(" (chay/dung bam line): "));
     Serial.print(digitalRead(buttons[i].pin) == HIGH ? F("NHA (HIGH)") : F("DANG NHAN (LOW)"));
     Serial.print(F(" | sau chong doi: "));
     Serial.println(buttons[i].stable ? F("NHA") : F("NHAN"));
@@ -523,6 +642,7 @@ void learnPrintStatus() {
       continue;
     }
     if (!monitor[bar].haveData) lineReadBar(bar == BAR_FRONT, monitor[bar].cur);
+    Serial.print(fromEeprom[bar] ? F("(nap tu EEPROM) ") : F("(vua hoc, da luu EEPROM) "));
     Serial.print(F("hoc tu "));
     Serial.print(pattern[bar].samples);
     Serial.print(F(" mau | dung "));

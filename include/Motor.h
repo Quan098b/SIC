@@ -23,6 +23,7 @@ void motorFinishRun(const __FlashStringHelper *reason, bool quiet);  // Phan cuo
 // Tu choi (tra false) neu co chan bi khoa bao ve. PWM bi gioi han <= PWM_MAX_TEST.
 // Khong tu dung theo thoi gian: nguoi goi chiu trach nhiem gioi han thoi gian; motorsOff() de dung.
 bool motorDriveForward(uint8_t pwm);
+bool motorDriveLR(uint8_t pwmLeft, uint8_t pwmRight);   // Ca 2 banh TIEN, PWM rieng tung banh (bam line)
 bool motorDriveCheck();           // Doc lai IN1..IN4 dang khop muc ghi? (false = loi driver/chap)
 bool motorIsDriving();            // Dang chay L/R/B hoac chay tien tu dong
 

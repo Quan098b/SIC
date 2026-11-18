@@ -56,7 +56,7 @@ void motorInit() {
       drvFault[i] = true;
     }
   }
-  // D9 (hong), D11 khong dung (de INPUT mac dinh sau reset) - xem config.h
+  // Chan khong dung de INPUT mac dinh sau reset (D2..D10 de danh cho PWM dong co sau nay) - xem config.h
 }
 
 bool sideFault(bool left) {
@@ -275,11 +275,16 @@ void motorRunProgress(unsigned long now) {
 
 // ---------------- Chay tien cho che do tu chay theo mau ----------------
 bool motorDriveForward(uint8_t pwm) {
+  return motorDriveLR(pwm, pwm);
+}
+
+bool motorDriveLR(uint8_t pwmLeft, uint8_t pwmRight) {
   if (sideFault(true) || sideFault(false)) return false;
-  if (pwm > PWM_MAX_TEST) pwm = PWM_MAX_TEST;
+  if (pwmLeft > PWM_MAX_TEST)  pwmLeft = PWM_MAX_TEST;
+  if (pwmRight > PWM_MAX_TEST) pwmRight = PWM_MAX_TEST;
   setDirections(true, true);
-  analogWrite(MOTOR_L_EN, pwm);
-  analogWrite(MOTOR_R_EN, pwm);
+  analogWrite(MOTOR_L_EN, pwmLeft);
+  analogWrite(MOTOR_R_EN, pwmRight);
   autoDrive = true;
   return true;
 }

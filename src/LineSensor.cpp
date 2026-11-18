@@ -36,8 +36,14 @@ static void resetRange() {
   }
 }
 
+static bool channelShown(uint8_t ch) {
+  bool front = (uint8_t)(ch - FRONT_BASE_CH) < EYES_PER_LINE;   // Dung ca khi FRONT_BASE_CH = 0
+  return front ? SHOW_FRONT : SHOW_REAR;
+}
+
 static void scanAll() {
   for (uint8_t ch = 0; ch < NUM_CHANNELS; ch++) {
+    if (!channelShown(ch)) continue;              // Thanh tat (vd LINE SAU) -> khong quet
     int v = readChannel(ch);
     values[ch] = v;
     if (v < minValues[ch]) minValues[ch] = v;
@@ -68,12 +74,20 @@ static void printEightRow(const int *arr, uint8_t firstChannel) {
 static void printReport() {
   Serial.println(F("========== LINE SENSOR =========="));
   if (SHOW_FRONT) {
-    Serial.println(F("LINE TRUOC (C8-C15):"));
+    Serial.print(F("LINE TRUOC (C"));
+    Serial.print(FRONT_BASE_CH);
+    Serial.print(F("-C"));
+    Serial.print(FRONT_BASE_CH + EYES_PER_LINE - 1);
+    Serial.println(F("):"));
     printEightRow(values, FRONT_BASE_CH);
   }
   if (SHOW_FRONT && SHOW_REAR) Serial.println();
   if (SHOW_REAR) {
-    Serial.println(F("LINE SAU (C0-C7):"));
+    Serial.print(F("LINE SAU (C"));
+    Serial.print(REAR_BASE_CH);
+    Serial.print(F("-C"));
+    Serial.print(REAR_BASE_CH + EYES_PER_LINE - 1);
+    Serial.println(F("):"));
     printEightRow(values, REAR_BASE_CH);
   }
 

@@ -5,6 +5,7 @@
 #include "Motor.h"
 #include "SpeedControl.h"
 #include "LineLearning.h"
+#include "LineFollow.h"
 
 // ============================================================================
 // Lenh Serial (go ky tu roi nhan Enter; khong phan biet hoa/thuong):
@@ -15,16 +16,16 @@
 //   --- Chan doan ---
 //   G         : bang trang thai GPIO (che do, muc ghi, muc doc lai)
 //   1..6      : giu RIENG 1 chan HIGH trong 5 s, cac chan khac LOW
-//               1=ENA1(D8) 2=IN1(D6) 3=IN2(D7) 4=ENA2(D10) 5=IN3(D12) 6=IN4(A1 = D55)
-//               (lenh 7 cu - do D11 - da bo)
+//               1=ENA1 2=IN1 3=IN2 4=ENA2 5=IN3 6=IN4 (so chan: xem config.h / lenh H)
 //   W         : theo doi encoder 30 s khi QUAY BANH BANG TAY (dong co tat)
 //   --- Dong bo toc do ---
 //   K         : tu lay mau PWM -> toc do 2 banh
 //   T         : chay dong bo 2 banh 2 s (can K truoc)
-//   --- Hoc mau line (nut D51 = LINE TRUOC, D49 = LINE SAU, moi lan 3 s) ---
+//   --- Hoc mau line (2 nut BUTTON_LEARN / BUTTON_RUN trong config.h, moi lan 3 s) ---
 //   A         : ARM - cho phep chay thu khi MATCH (dang ARM: tai kich hoat)
 //   N         : DISARM (va xoa FAULT)
 //   M         : trang thai mau / so khop chi tiet
+//   C         : xoa mau da luu (RAM + EEPROM). Mau VALID tu luu EEPROM, nap lai khi khoi dong
 //   (Khong dung tu "DISARM"/"STATUS" vi chua chu S = dung khan cap tuc thi)
 //   --- Encoder ---
 //   E : xem encoder | Z : dua bo dem ve 0
@@ -43,19 +44,51 @@ void stopAll(const __FlashStringHelper *reason, bool quiet) {
   encoderWatchStop(reason);
   speedControlStop(reason);
   learnStop(reason);
+  lfStop(reason);
   motorFinishRun(reason, quiet);
+}
+
+// In "nhan=D12" hoac "nhan=A1" (chan analog A0..A15 = D54..D69 tren Mega)
+static void printPin(const __FlashStringHelper *label, uint8_t pin) {
+  Serial.print(label);
+  Serial.print('=');
+  if (pin >= A0) {
+    Serial.print('A');
+    Serial.print(pin - A0);
+  } else {
+    Serial.print('D');
+    Serial.print(pin);
+  }
 }
 
 void printHelp() {
   Serial.println(F("=== ROBOT SIC - TEST DONG CO + CHAN DOAN + ENCODER + LINE ==="));
   Serial.println(F("!!! KE BANH ROBOT KHOI MAT DAT TRUOC KHI CHAY DONG CO !!!"));
-  Serial.println(F("XY-160D: kenh A ENA1=D8 IN1=D6 IN2=D7 | kenh B ENA2=D10 IN3=D12 IN4=A1(D55)"));
+  Serial.print(F("XY-160D: kenh A "));
+  printPin(F("ENA"), DRV_ENA1); printPin(F(" IN1"), DRV_IN1); printPin(F(" IN2"), DRV_IN2);
+  Serial.print(F(" | kenh B "));
+  printPin(F("ENB"), DRV_ENA2); printPin(F(" IN3"), DRV_IN3); printPin(F(" IN4"), DRV_IN4);
+  Serial.println();
   Serial.print(F("Dong co TRAI = kenh "));
   Serial.print(LEFT_ON_CHANNEL_B ? 'B' : 'A');
   Serial.print(F(" | Dong co PHAI = kenh "));
   Serial.println(LEFT_ON_CHANNEL_B ? 'A' : 'B');
-  Serial.println(F("Encoder: TRAI C1=D28 C2=D22 | PHAI C1=D26 C2=D24 (polling 20 kHz)"));
-  Serial.println(F("Line: S0=D2 S1=D3 S2=D4 S3=D5 SIG=A0 | TRUOC=C8..C15 SAU=C0..C7"));
+  Serial.print(F("Encoder: TRAI "));
+  printPin(F("C1"), ENC_LEFT_C1); printPin(F(" C2"), ENC_LEFT_C2);
+  Serial.print(F(" | PHAI "));
+  printPin(F("C1"), ENC_RIGHT_C1); printPin(F(" C2"), ENC_RIGHT_C2);
+  Serial.println(F(" (polling 20 kHz)"));
+  Serial.print(F("Line: "));
+  printPin(F("S0"), MUX_S0); printPin(F(" S1"), MUX_S1); printPin(F(" S2"), MUX_S2);
+  printPin(F(" S3"), MUX_S3); printPin(F(" SIG"), MUX_SIG);
+  Serial.print(F(" | TRUOC=C"));
+  Serial.print(FRONT_BASE_CH);
+  Serial.print(F("..C"));
+  Serial.print(FRONT_BASE_CH + EYES_PER_LINE - 1);
+  Serial.print(F(" SAU=C"));
+  Serial.print(REAR_BASE_CH);
+  Serial.print(F("..C"));
+  Serial.println(REAR_BASE_CH + EYES_PER_LINE - 1);
   Serial.println(F("Lenh (go roi Enter):"));
   Serial.println(F("  L / R / B = chay TRAI / PHAI / CA HAI (PWM hien tai, toi da 2 s)"));
   Serial.println(F("  + / -     = tang / giam PWM lan chay sau (40..150)"));
@@ -65,12 +98,18 @@ void printHelp() {
   Serial.println(F("  W         = theo doi encoder 30 s khi quay banh bang tay"));
   Serial.println(F("  K         = tu lay mau PWM -> toc do 2 banh (1.8 s)"));
   Serial.println(F("  T         = chay dong bo 2 banh 2 s (can K truoc; muc tieu theo PWM hien tai)"));
-  Serial.print(F("  Nut D"));
-  Serial.print(BUTTON_FRONT);
-  Serial.print(F(" / D"));
-  Serial.print(BUTTON_REAR);
-  Serial.println(F(" = hoc mau LINE TRUOC / LINE SAU (3 s)"));
+  if (BUTTONS_ENABLED) {
+    Serial.print(F("  Nut D"));
+    Serial.print(BUTTON_LEARN);
+    Serial.print(F(" = hieu chuan line TRUOC (keo qua vach den) | Nut D"));
+    Serial.print(BUTTON_RUN);
+    Serial.println(F(" = chay / dung bam line"));
+  } else {
+    Serial.println(F("  Nut: CHUA NOI (tat)"));
+  }
+  Serial.println(F("  F         = chay / dung bam line (giong nut chay)"));
   Serial.println(F("  A = ARM (chay thu khi MATCH) | N = DISARM / xoa FAULT | M = trang thai mau"));
+  Serial.println(F("  C = xoa mau line da luu (RAM + EEPROM)"));
   Serial.println(F("  E = xem encoder | Z = xoa encoder ve 0"));
   Serial.println(F("  P = bat/tat in line | D = bang MIN/MAX/DELTA line | X = xoa MIN/MAX line"));
   Serial.println(F("  H = huong dan"));
@@ -121,7 +160,19 @@ static void handleCommand(const char *cmd) {
       learnArm();                                                          // Hoac in ly do tu choi / tai kich hoat
       break;
     case 'N': learnDisarm(); break;
-    case 'M': learnPrintStatus(); break;
+    case 'C':
+      stopAll(F("xoa mau"), true);
+      learnClearSaved();
+      break;
+    case 'M': learnPrintStatus(); lfPrintStatus(); break;
+    case 'F':                                   // Giong nut D37: chay / dung bam line
+      if (lfRunning()) {
+        stopAll(F("lenh F"), false);
+      } else {
+        stopAll(F("bat dau bam line"), true);
+        lfStart();
+      }
+      break;
     case 'E': printEncoders(); break;
     case 'Z':
       encZeroBoth();

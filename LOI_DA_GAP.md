@@ -1,7 +1,9 @@
 # Lỗi đã gặp – Robot SIC
 
 Nhật ký các lỗi gặp phải khi lắp ráp và lập trình robot (Arduino Mega 2560, XY-160D, JGB37-520, CD74HC4067), kèm nguyên nhân, cách xử lý và trạng thái.
-Mọi kết luận dưới đây đều dựa trên số liệu đo thật trên robot (Serial 115200, COM22). Cập nhật: 16/11/2026.
+Mọi kết luận dưới đây đều dựa trên số liệu đo thật trên robot (Serial 115200, COM22). Cập nhật: 18/11/2026.
+
+> **18/11/2026 – đã thay board Mega mới và đi dây lại.** Lỗi 1–16 thuộc board/sơ đồ cũ (chân D2–D10, D13, A1, D49/D51 cho nút… không còn đúng). Sơ đồ hiện tại xem mục *Sơ đồ chân board mới* bên dưới; lỗi mới từ #17.
 
 ## Tóm tắt
 
@@ -21,8 +23,14 @@ Mọi kết luận dưới đây đều dựa trên số liệu đo thật trên
 | 12 | Định dùng D45 làm ENA2 | D44–D46 thuộc Timer5 đang lấy mẫu encoder → không có PWM | ✅ Code chặn lúc biên dịch |
 | 13 | Nút học mẫu D52/D53 không có log | Dây nút thực tế ở D49/D51 | ✅ Đổi chân nút |
 | 14 | Nhấn nút "trước" lại học thanh SAU | Hai nút cắm đảo | ✅ `BUTTON_FRONT = 51`, `BUTTON_REAR = 49` |
-| 15 | **Chân D9 của Mega hỏng** | Bị ép với 5V nhiều lần trước khi có cơ chế bảo vệ | ⚠️ Không dùng D9 |
-| 16 | **ENA2 bị kéo lên HIGH** (động cơ trái bị khoá) | Dây ENA2 / XY-160D đang nối 5V (jumper hoặc chạm dây) | ❌ **Chưa xử lý** |
+| 15 | Chân D9 của Mega cũ hỏng | Bị ép với 5V nhiều lần trước khi có cơ chế bảo vệ | ✅ Đã thay board mới – D9 board mới bình thường |
+| 16 | ENA2 bị kéo lên HIGH (động cơ trái bị khoá) | Dây ENA2 / XY-160D nối 5V (board cũ) | ✅ Board mới: ENA=D12, ENB=D11 chạy tốt, không còn `[BAO VE]` |
+| 17 | **Thanh line nối C8–C15 không phản ứng với vạch đen** | Nghi dây/nguồn thanh đó | ⚠️ Tạm dùng thanh C0–C7 làm thanh TRƯỚC (`FRONT_BASE_CH = 0`) |
+| 18 | **Mắt line trước phản ứng yếu / nhiễu** → hiệu chuẩn INVALID | Nghi khoảng cách thanh–mặt sàn / nguồn thanh | ❌ **Chưa xử lý phần cứng** – tạm bật `LF_TEST_MODE` |
+| 19 | Gõ `F` trên Serial không chạy | Lệnh cần **Enter** (chỉ `S` không cần) | ✅ Không phải lỗi – ghi chú cách dùng |
+| 20 | **Nhấn D36/D37 kết thúc ngay** (`sau 14 ms`, `4294967295 ms`) | Tràn số khi trừ thời gian (`now` cũ hơn mốc bắt đầu) | ✅ Đã sửa code – ⚠️ **chưa nạp / chưa thử lại** |
+| 21 | Chế độ thử không bao giờ thấy line nếu nhấn D37 khi robot đang trên line | Mức "trắng" lấy lúc nhấn nút → lấy nhầm màu đen | ✅ Đã sửa code – ⚠️ **chưa nạp / chưa thử lại** |
+| 22 | Bám line 10 s: bánh trái đếm gấp ~1,9 lần bánh phải | Chưa rõ (robot quay vòng hay động cơ lệch) | ❓ Chưa kiểm tra |
 
 ---
 
@@ -74,15 +82,72 @@ Mọi kết luận dưới đây đều dựa trên số liệu đo thật trên
 - Nút thực tế nối D49/D51 (không phải D52/D53), và nút "trước" cắm D51.
 - Code hiện tại: `BUTTON_FRONT = 51`, `BUTTON_REAR = 49`. Đã thử thật: mỗi lần nhấn chỉ học 1 lần, 3001 ms, ~510 lần đọc, VALID, MATCH sai số 0,05–0,09.
 
-### 15. Chân D9 hỏng
-- **Kiểm tra:** rút hết dây khỏi D9, reset → D9 vẫn **ghi LOW mà đọc HIGH**. D10, D11 trong cùng điều kiện đọc LOW/HIGH đúng.
-- **Kết luận:** chân D9 của Mega đã hỏng (nhiều khả năng do bị ép với 5V khi còn làm ENA1, trước khi có khoá bảo vệ).
-- **Xử lý:** không dùng D9. `config.h` cấm dùng D9 cho nút.
+### 15. Chân D9 hỏng (board CŨ – đã thay)
+- **Kiểm tra (board cũ):** rút hết dây khỏi D9, reset → D9 vẫn **ghi LOW mà đọc HIGH**.
+- **Kết luận:** chân D9 của Mega **cũ** hỏng do bị ép với 5V khi còn làm ENA1.
+- **Hiện tại:** đã thay Mega mới, **D9 board mới bình thường**. D2–D10 được để trống cho PWM động cơ sau này.
 
-### 16. ENA2 bị kéo lên HIGH – CHƯA XỬ LÝ
+### 16. ENA2 bị kéo lên HIGH (board CŨ – đã hết)
 - **Triệu chứng:** `[BAO VE] ENA2 (...): ghi LOW nhung doc lai HIGH` khi cắm dây ENA2 vào D10, D11 hoặc D9 → động cơ trái bị khoá.
 - **Phân tích:** D10 và D11 tốt khi không cắm gì, chỉ bị kéo HIGH khi cắm dây ENA2 → nguồn 5V nằm ở **dây ENA2 hoặc trên XY-160D** (thường là jumper ENA→5V).
-- **Cần làm:** tháo jumper / mối nối 5V ở chân ENA2 (ENB) của XY-160D, hoặc thay dây; đo ENA2 so với GND khi chưa cắm vào Mega phải ≈ 0 V. Sau đó cắm ENA2 vào **D10** (code đang dùng D10) và reset: không được còn dòng `[BAO VE]`.
+- **Hiện tại:** board mới, ENA = D12, ENB = D11 – lệnh `L`, `R`, `B` chạy đúng, không còn `[BAO VE]`.
+
+---
+
+## Sơ đồ chân board mới (18/11/2026)
+
+| Khối | Chân |
+|---|---|
+| XY-160D kênh A (động cơ PHẢI) | ENA = **D12**, IN1 = D32, IN2 = D33 |
+| XY-160D kênh B (động cơ TRÁI) | ENB = **D11**, IN3 = D34, IN4 = D35 |
+| CD74HC4067 | S0 = D49, S1 = D51, S2 = D53, S3 = D52, SIG = A0 |
+| Encoder TRÁI / PHẢI | C1 = D28, C2 = D22 / C1 = D26, C2 = D24 (đọc polling 20 kHz bằng Timer5) |
+| Nút | **D36** = hiệu chuẩn line TRƯỚC (lưu EEPROM), **D37** = chạy / dừng bám line |
+| Để trống | D2–D10 (PWM cho động cơ thêm sau này) |
+
+Đã kiểm tra trên robot: `L`, `R`, `B` quay đúng chiều, encoder đếm dương khi đi tới, nút D36 hoạt động.
+
+---
+
+### 17. Thanh line C8–C15 không phản ứng
+- **Triệu chứng:** đặt vạch đen dưới thanh nối kênh C8–C15, giá trị gần như không đổi; thanh C0–C7 thì có thay đổi.
+- **Xử lý tạm:** dùng thanh **C0–C7 làm thanh TRƯỚC** (`FRONT_BASE_CH = 0`, `REAR_BASE_CH = 8`), tắt hiển thị thanh sau (`SHOW_REAR = false`).
+- **Cần làm:** kiểm tra dây / nguồn / LED của thanh C8–C15.
+
+### 18. Mắt line yếu / nhiễu – CHƯA XỬ LÝ
+- **Số liệu hiệu chuẩn D36 (kéo qua vạch đen 4 s, ~730 lần đọc):**
+
+  | Mắt | S1 | S2 | S3 | S4 | S5 | S6 | S7 | S8 |
+  |---|---|---|---|---|---|---|---|---|
+  | Chênh trắng–đen | 28–40 | ~260 | 84–122 | 17–60 | **4** | 35–66 | 43–96 | 33–65 |
+
+  Cần ≥ 80 ở mọi mắt → **INVALID**.
+- **Đứng yên (không đổi gì):** S2 dao động ~210–280, S3 ~60–110 → hai kênh C1, C2 rất nhiễu. S5 đứng yên ~860 (gần như không phản ứng).
+- **Mức nền trôi:** S1 lúc ~27, lúc ~120, lúc ~277 tuỳ vị trí → độ cao thanh / ánh sáng không ổn định.
+- **Có phản ứng với đen:** S1 tụt ~120 → 26, S3 ~250–400 → 155–176, S4 ~200–370 → 124 (giá trị **thấp hơn khi gặp đen**).
+- **Nghi ngờ:** thanh quá xa mặt sàn (cần 3–8 mm), nguồn 5V của thanh, dây SIG/GND chung.
+- **Xử lý tạm:** `LF_TEST_MODE = true` (xem #20, #21). Khi phần cứng ổn, đặt `false` để dùng hiệu chuẩn chặt.
+
+### 19. Gõ `F` không chạy
+- Mọi lệnh (trừ `S`) cần **Enter**. `S` dừng ngay không cần Enter. Nút D37 không cần gì.
+
+### 20. Nhấn D36 / D37 kết thúc ngay – ĐÃ SỬA, CHƯA THỬ LẠI
+- **Triệu chứng:** nhấn D37 → `[LF] DUNG (het thoi gian toi da) sau 14 ms`; nhấn D36 → `So lan doc = 0 trong 4294967295 ms`.
+- **Nguyên nhân:** `loop()` lấy `now = millis()` **trước** khi xử lý nút; `lfStart()` / `lfCalibrateStart()` ghi mốc bằng `millis()` **mới hơn** → `now - mốc` âm, tràn `unsigned long` = 4294967295 → coi như hết giờ. Lệnh `F` qua Serial không bị vì được xử lý trước khi lấy `now`. Lỗi lộ rõ khi `lfStart()` đọc mức nền ~100 ms.
+- **Sửa:** `lfUpdate()` luôn lấy `millis()` mới (`src/LineFollow.cpp`).
+- **Trạng thái:** build OK, **chưa nạp** (Serial Monitor đang giữ COM22) → chưa xác nhận trên robot.
+
+### 21. Chế độ thử không thấy line khi robot đang trên line – ĐÃ SỬA, CHƯA THỬ LẠI
+- **Bản trước:** lúc nhấn D37 lấy mức nền từng mắt làm "trắng"; mắt nào tụt so với nền thì là đen. Nếu robot đang đứng trên vạch đen → nền = đen → không bao giờ thấy line.
+- **Bản mới (`LF_TEST_MODE`):**
+  - Mức trắng tham chiếu = **lớn nhất** của: hiệu chuẩn EEPROM, số đọc lúc nhấn D37, số đọc (đã làm mượt) khi chạy.
+  - Thấy đen nếu tụt ≥ **30 %** mức trắng **và** ≥ 50 đơn vị; cần 3 chu kỳ 10 ms liên tiếp. **Bỏ qua S2** (quá nhiễu).
+  - Thấy line → 2 bánh quay theo PD; mất line → bánh **dừng chờ** (không kết thúc). Tối đa 60 s / lần.
+- **Đã thử bản trước (không có line):** bánh đứng yên, 0 xung – không báo nhầm. Bản mới **chưa nạp**.
+
+### 22. Bánh trái đếm gấp ~1,9 lần bánh phải
+- Lần chạy thử 10 s (đi thẳng khi không thấy line): `xung TRAI=48841 PHAI=25925`, PWM trung bình 2 bên ~80.
+- Chưa kiểm tra: robot quay vòng trên sàn hay 2 động cơ lệch. Thử `B` / `K` / `T` để so sánh.
 
 ---
 
@@ -92,4 +157,5 @@ Mọi kết luận dưới đây đều dựa trên số liệu đo thật trên
 - **Không để chân Arduino xuất LOW chống lại 5V**: khoá bảo vệ lúc khởi động chỉ cho phép ~50 µs rồi chuyển chân sang INPUT.
 - **Kê bánh khỏi mặt đất** khi nạp code / thử động cơ.
 - **Không đặt lệnh Serial có chữ S** (S = dừng khẩn cấp tức thì): vì vậy dùng `A` / `N` thay cho "ARM" / "DISARM".
-- Mẫu line và bảng hiệu chuẩn `K` chỉ lưu trong RAM – mất sau mỗi lần reset / mở Serial Monitor.
+- Mẫu line (địa chỉ 0 / 128) và hiệu chuẩn bám line D36 (địa chỉ 256) **lưu EEPROM** có checksum. Bảng hiệu chuẩn `K` vẫn chỉ ở RAM – mất sau reset / mở Serial Monitor.
+- **Mốc thời gian:** hàm nào ghi mốc bằng `millis()` thì hàm cập nhật phải so với `millis()` mới, không dùng `now` lấy từ đầu `loop()` (xem #20).

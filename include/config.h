@@ -11,36 +11,38 @@ const unsigned long SERIAL_BAUD = 115200;
 
 // ---------------- CD74HC4067 (cam bien line) ----------------
 // VCC -> 5V, GND -> GND, EN -> GND (luon bat)
-const uint8_t MUX_S0  = 2;
-const uint8_t MUX_S1  = 3;
-const uint8_t MUX_S2  = 4;
-const uint8_t MUX_S3  = 5;
+// 18/11/2026 (bo Mega moi): S0..S3 chuyen tu D2..D5 sang chan digital thuong de danh D2..D10 cho PWM.
+// S0..S3 chi can digital (khong can PWM); SIG phai la chan analog.
+const uint8_t MUX_S0  = 49;
+const uint8_t MUX_S1  = 51;
+const uint8_t MUX_S2  = 53;
+const uint8_t MUX_S3  = 52;
 const uint8_t MUX_SIG = A0;
 
 // Thu tu thanh da xac minh bang thu nghiem trang/den thuc te:
-//   LINE TRUOC: mat 1..8 -> C8..C15  |  LINE SAU: mat 1..8 -> C0..C7
+// 18/11/2026 (bo moi): thu that bang vach den - thanh tren C0..C7 phan ung, thanh tren C8..C15
+// KHONG phan ung (nghi mat nguon / ho day). Nguoi dung chon: dung thanh C0..C7 lam LINE TRUOC.
+//   LINE TRUOC: mat 1..8 -> C0..C7  |  LINE SAU: mat 1..8 -> C8..C15 (tam chua dung)
 const uint8_t NUM_CHANNELS   = 16;
 const uint8_t EYES_PER_LINE  = 8;
-const uint8_t FRONT_BASE_CH  = 8;   // Kenh dau cua LINE TRUOC
-const uint8_t REAR_BASE_CH   = 0;   // Kenh dau cua LINE SAU
+const uint8_t FRONT_BASE_CH  = 0;   // Kenh dau cua LINE TRUOC
+const uint8_t REAR_BASE_CH   = 8;   // Kenh dau cua LINE SAU
 
 // ---------------- XY-160D (driver dong co) ----------------
 // Chan Arduino -> XY-160D, dat ten theo KENH cua driver (dung theo day thuc te):
 //   Kenh A: ENA1, IN1, IN2 -> OUT1, OUT2  |  Kenh B: ENA2, IN3, IN4 -> OUT3, OUT4
-const uint8_t DRV_ENA1 = 8;    // PWM (Timer4). Doi tu D9 sang D8 (16/11/2026): D9 bi keo len HIGH khi ghi LOW, de INPUT.
-const uint8_t DRV_IN1  = 6;
-const uint8_t DRV_IN2  = 7;    // Nguoi dung xac nhan "in2 d7" (so do cu ghi D11)
-const uint8_t DRV_ENA2 = 10;   // PWM (Timer2 OC2A). Kiem tra 16/11/2026 khi RUT day ENA2: D10, D11 tot (LOW/HIGH dung);
-                               // D9 van doc HIGH khi ghi LOW -> chan D9 HONG. D10/D11 bi keo HIGH chi khi cam day ENA2
-                               // -> day ENA2 / XY-160D dang noi 5V, phai sua truoc khi cam vao D10.
-                               // KHONG dung D44..D46 cho ENA: Timer5 dang lay mau encoder (CTC) -> khong co PWM.
-const uint8_t DRV_IN3  = 12;
-const uint8_t DRV_IN4  = A1;   // A1 = D55. Doi tu D13 sang A1 (16/11/2026): D13 trung LED "L", bootloader nhay -> banh trai giat khi reset
-// D9: HONG (ghi LOW van doc HIGH khi khong cam gi) -> KHONG dung. D11: tot, dang trong.
+// 18/11/2026: thay bo Mega moi, di day lai. ENA/ENB cung Timer1 (D11/D12); IN1..IN4 tren chan digital
+// thuong (D34..D37) de danh D2..D10 cho PWM cac dong co khac. D13 khong dung (LED, bootloader nhay khi reset).
+// KHONG dung D44..D46 cho ENA: Timer5 dang lay mau encoder (CTC) -> khong co PWM.
+const uint8_t DRV_ENA1 = 12;   // ENA - PWM (Timer1 OC1B). Day thuc te (18/11/2026): ENA cam D12, ENB cam D11
+const uint8_t DRV_IN1  = 32;
+const uint8_t DRV_IN2  = 33;
+const uint8_t DRV_ENA2 = 11;   // ENB - PWM (Timer1 OC1A)
+const uint8_t DRV_IN3  = 34;
+const uint8_t DRV_IN4  = 35;
 
-// Dong co nao noi kenh nao - da xac minh bang encoder (16/11/2026):
-//   lenh kenh A lam encoder PHAI (D26/D24) dem, kenh B lam encoder TRAI (D28/D22) dem,
-//   nguoi dung xac nhan trai/phai bi doi ben -> dong co TRAI = kenh B, dong co PHAI = kenh A.
+// Dong co nao noi kenh nao - xac minh bang encoder (18/11/2026, day moi):
+//   lenh kenh A lam encoder PHAI dem, kenh B lam encoder TRAI dem -> TRAI = kenh B, PHAI = kenh A.
 const bool LEFT_ON_CHANNEL_B = true;
 
 const uint8_t MOTOR_L_EN  = LEFT_ON_CHANNEL_B ? DRV_ENA2 : DRV_ENA1;
@@ -52,9 +54,9 @@ const uint8_t MOTOR_R_INB = LEFT_ON_CHANNEL_B ? DRV_IN2  : DRV_IN4;
 
 // Chieu quay co dinh cua tung dong co (dao bang phan mem, khong can doi day OUT).
 //   false: INA = HIGH, INB = LOW  |  true: INA = LOW, INB = HIGH
-// Sau khi sua doi ben: nguoi dung chay B thay banh PHAI quay nguoc banh trai -> dao PHAI.
-const bool MOTOR_L_REVERSE = false;
-const bool MOTOR_R_REVERSE = true;
+// Do 18/11/2026 (day moi): banh TRAI tien khi IN3=LOW, IN4=HIGH (dao); banh PHAI tien khi IN1=HIGH, IN2=LOW.
+const bool MOTOR_L_REVERSE = true;
+const bool MOTOR_R_REVERSE = false;
 
 const uint8_t       PWM_START    = 80;     // PWM ban dau /255
 const uint8_t       PWM_STEP     = 20;
@@ -83,7 +85,7 @@ const int8_t ENC_RIGHT_SIGN = +1;
 // ---------------- Thong so doc line ----------------
 const unsigned long REPORT_MS      = 200;  // Chu ky in line (dat 3000 khi can che tung mat)
 const bool          SHOW_FRONT     = true; // In LINE TRUOC (S1..S8 trai->phai: da kiem tra thuc te)
-const bool          SHOW_REAR      = true; // In LINE SAU   (S1..S8 trai->phai: da kiem tra thuc te)
+const bool          SHOW_REAR      = false; // LINE SAU: tam chua dung (18/11/2026) - khong quet, khong in
 const unsigned int  MUX_SETTLE_US  = 20;   // Cho tin hieu on dinh sau khi doi kenh
 const uint8_t       ADC_SAMPLES    = 4;    // So lan doc lay trung binh moi kenh
 
@@ -101,14 +103,60 @@ const float KP_FACTOR = 0.5f;   // Kp = KP_FACTOR * (dPWM / d(xung/s)) lay tu ba
 const float KI_FACTOR = 3.0f;   // Ki = KI_FACTOR * (dPWM / d(xung/s)) [1/s]
 const float K_SYNC    = 0.05f;  // PWM bu cho moi xung lech tong giua hai banh
 
-// ---------------- Hoc mau line bang 2 nut (LineLearning) ----------------
+// ---------------- 2 nut nhan ----------------
 // Moi nut noi giua chan Digital va GND, dung INPUT_PULLUP (nhan = LOW).
-// D51 (SPI MOSI - du an khong dung SPI) / D49 (ICP4 - khong dung Timer4 input capture).
-// Doi tu D52/D53 sang D49/D51 theo day thuc te (16/11/2026). Thu that cho thay nut TRUOC
-// cam D51, nut SAU cam D49 -> doi trong code, khong doi day.
-const uint8_t BUTTON_FRONT = 51;              // Hoc mau LINE TRUOC (C8..C15)
-const uint8_t BUTTON_REAR  = 49;              // Hoc mau LINE SAU   (C0..C7)
+// 18/11/2026: D36 = lay mau (hieu chuan) line TRUOC; D37 = chay / dung bam line.
+const bool    BUTTONS_ENABLED = true;
+const uint8_t BUTTON_LEARN = 36;              // Hieu chuan line TRUOC (kenh FRONT_BASE_CH..+7), luu EEPROM
+const uint8_t BUTTON_RUN   = 37;              // Bat dau / dung bam line
 const unsigned long BUTTON_DEBOUNCE_MS = 40;  // Chong doi 30..50 ms
+
+// ---------------- Bam line bang thanh TRUOC (LineFollow) ----------------
+// Hieu chuan (nut D36): trong LF_CAL_MS, keo thanh truoc qua lai ngang vach den de MOI mat thay
+// ca trang lan den. Luu MAX (trang) / MIN (den) tung mat. Mat nao chenh < LF_MIN_CONTRAST -> INVALID.
+const unsigned long LF_CAL_MS        = 4000;
+const int           LF_MIN_CONTRAST  = 80;     // ADC: trang - den toi thieu moi mat
+// Vi tri line: do den chuan hoa d = (trang - x) / (trang - den), 0..1; vi tri = trung binh co
+// trong so cua (i - 3.5): -3.5 = lech han ve S1 (trai), +3.5 = lech han ve S8 (phai).
+const float         LF_DETECT        = 0.5f;   // Thay line khi it nhat 1 mat co d >= 0.5
+const float         LF_NOISE         = 0.15f;  // d < 0.15 coi nhu nen trang (bo nhieu)
+// Dieu khien PD (CHUA chinh tren duong dua that - can tinh chinh KP/KD/PWM)
+const unsigned long LF_PERIOD_MS     = 10;     // Chu ky dieu khien
+const uint8_t       LF_BASE_PWM      = 80;     // PWM nen 2 banh
+const uint8_t       LF_MAX_PWM       = 140;    // Tran PWM moi banh (<= PWM_MAX_TEST)
+const float         LF_KP            = 20.0f;  // PWM / don vi vi tri
+const float         LF_KD            = 60.0f;  // PWM / (thay doi vi tri moi chu ky)
+// CHE DO THU (18/11/2026, nguoi dung yeu cau "doc duoc la banh quay truoc da"):
+//   - Hieu chuan yeu van chap nhan (noi khoang trang/den toi thieu = LF_MIN_CONTRAST).
+//   - Chua hieu chuan -> dung mac dinh LF_TEST_WHITE / LF_TEST_BLACK.
+//   - Muc TRANG tham chieu tung mat = lon nhat cua: hieu chuan EEPROM, so doc luc nhan D37, so doc lon nhat khi chay
+//     (robot dang dung tren line luc nhan D37 van nhan ra line).
+//   - Mat nao TUT xuong >= LF_TEST_DROP_PCT % va >= LF_TEST_DROP_MIN so voi muc trang -> THAY LINE DEN -> banh quay.
+//   - Khong thay line -> banh DUNG, cho line (khong ket thuc lan chay).
+//   - Moi lan chay toi da LF_TEST_MAX_RUN_MS. Van dung bang nut / S / banh khong quay.
+// Dat false de quay lai che do chat che.
+const bool          LF_TEST_MODE       = true;
+const unsigned long LF_TEST_MAX_RUN_MS = 60000;  // Gom ca thoi gian dung cho line
+const int           LF_TEST_WHITE      = 800;
+const int           LF_TEST_BLACK      = 100;
+const uint8_t       LF_TEST_BASE_READS = 20;     // So lan doc lay muc nen (~100 ms)
+const int           LF_TEST_DROP_MIN   = 50;     // Tut toi thieu (don vi ADC)
+const int           LF_TEST_DROP_PCT   = 30;     // Tut toi thieu (% muc trang)
+const float         LF_TEST_EMA        = 0.3f;   // Lam muot so doc moi chu ky 10 ms (0..1, nho = muot hon)
+const uint8_t       LF_TEST_IGNORE     = 0x02;   // Bit i = bo mat S(i+1). 0x02 = bo S2 (kenh C1 nhieu ~250)
+const uint8_t       LF_TEST_CONFIRM    = 3;      // So chu ky 10 ms lien tiep moi tinh la thay / mat line
+// An toan
+const unsigned long LF_LOST_MS        = 300;   // Mat line qua thoi gian nay -> dung
+const unsigned long LF_MAX_RUN_MS     = 30000; // Moi lan chay toi da 30 s
+const unsigned long LF_STALL_CHECK_MS = 1000;  // Sau thoi gian nay bat dau kiem tra banh co quay
+const unsigned long LF_STALL_WINDOW_MS = 500;
+const long          LF_STALL_MIN_COUNTS = 60;  // Tong xung 2 banh moi cua so it hon -> ket/mat nguon
+const unsigned long LF_PRINT_MS       = 250;   // In trang thai khi chay
+// EEPROM hieu chuan bam line (sau vung mau LineLearning)
+const int      EEPROM_LF_ADDR    = 256;
+const uint16_t EEPROM_LF_MAGIC   = 0x4C46;     // "LF"
+const uint8_t  EEPROM_LF_VERSION = 1;
+static_assert(LF_MAX_PWM <= PWM_MAX_TEST && LF_BASE_PWM <= LF_MAX_PWM, "PWM bam line vuot muc an toan");
 
 // Hoc mau: lay mau lien tuc dung LEARN_MS, roi kiem tra do on dinh tung mat
 const unsigned long LEARN_MS        = 3000;
@@ -118,6 +166,13 @@ const float         LEARN_MAX_STD_ADC = 12.0f;// Lech chuan tung mat lon hon -> 
 const int           LEARN_MAX_SPAN_ADC = 60;  // MAX-MIN tung mat lon hon -> khong on dinh
 const int           LEARN_MIN_MEAN_ADC = 5;   // Trung binh ngoai [5, 1018] -> nghi ho day / bao hoa
 const int           LEARN_MAX_MEAN_ADC = 1018;
+
+// Luu mau vao EEPROM (Mega: 4096 byte, ~100.000 lan ghi moi o). Chi ghi khi hoc mau VALID.
+// Moi thanh 1 vung rieng: TRUOC tai EEPROM_PATTERN_ADDR, SAU tai EEPROM_PATTERN_ADDR + STRIDE.
+const int      EEPROM_PATTERN_ADDR    = 0;
+const int      EEPROM_PATTERN_STRIDE  = 128;
+const uint16_t EEPROM_PATTERN_MAGIC   = 0x5349;   // "SI"
+const uint8_t  EEPROM_PATTERN_VERSION = 1;
 
 // So khop: sai so chuan hoa tung mat e = |x - tb| / dung_sai,
 //   dung_sai = max(MATCH_SIGMA_K * lech_chuan, MATCH_REL_TOL * tb, MATCH_MIN_TOL_ADC)
@@ -146,13 +201,29 @@ static_assert(AUTO_RUN_MAX_MS <= RUN_LIMIT_MS, "AUTO_RUN_MAX_MS phai <= 2 s");
 constexpr bool pinFreeForButton(uint8_t p) {
   return p != MUX_S0 && p != MUX_S1 && p != MUX_S2 && p != MUX_S3 && p != MUX_SIG &&
          p != DRV_ENA1 && p != DRV_IN1 && p != DRV_IN2 && p != DRV_ENA2 && p != DRV_IN3 &&
-         p != DRV_IN4 && p != 9 &&
+         p != DRV_IN4 &&
          p != ENC_LEFT_C1 && p != ENC_LEFT_C2 && p != ENC_RIGHT_C1 && p != ENC_RIGHT_C2 &&
          p != 0 && p != 1 &&                    // Serial USB
          !(p >= 44 && p <= 46);                 // PWM cua Timer5 (Timer5 dung cho encoder)
 }
-static_assert(BUTTON_FRONT != BUTTON_REAR, "Hai nut trung chan");
+static_assert(BUTTON_LEARN != BUTTON_RUN, "Hai nut trung chan");
 // ENA phai la chan PWM KHONG thuoc Timer5 (Timer5 dung cho encoder)
 static_assert(!(DRV_ENA1 >= 44 && DRV_ENA1 <= 46) && !(DRV_ENA2 >= 44 && DRV_ENA2 <= 46),
               "ENA khong duoc dung D44..D46 (Timer5 dang lay mau encoder)");
-static_assert(pinFreeForButton(BUTTON_FRONT) && pinFreeForButton(BUTTON_REAR), "Nut hoc mau trung chan dang dung");
+static_assert(!BUTTONS_ENABLED || (pinFreeForButton(BUTTON_LEARN) && pinFreeForButton(BUTTON_RUN)),
+              "Nut hoc mau trung chan dang dung");
+
+// Kiem tra luc bien dich: chan line / driver / encoder khong trung nhau
+constexpr uint8_t USED_PINS[] = {
+  MUX_S0, MUX_S1, MUX_S2, MUX_S3, MUX_SIG,
+  DRV_ENA1, DRV_IN1, DRV_IN2, DRV_ENA2, DRV_IN3, DRV_IN4,
+  ENC_LEFT_C1, ENC_LEFT_C2, ENC_RIGHT_C1, ENC_RIGHT_C2
+};
+constexpr int NUM_USED_PINS = sizeof(USED_PINS) / sizeof(USED_PINS[0]);
+constexpr bool pinDistinctFrom(int i, int j) {
+  return j >= NUM_USED_PINS ? true : (USED_PINS[i] != USED_PINS[j] && pinDistinctFrom(i, j + 1));
+}
+constexpr bool allPinsDistinct(int i) {
+  return i >= NUM_USED_PINS ? true : (pinDistinctFrom(i, i + 1) && allPinsDistinct(i + 1));
+}
+static_assert(allPinsDistinct(0), "Co chan line/driver/encoder bi trung nhau");
