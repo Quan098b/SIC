@@ -2,52 +2,45 @@
 #include "config.h"
 
 // ============================================================================
-// CAM BIEN LINE (giu nguyen chuc nang cu)
+// CAM BIEN LINE - 2 thanh x 8 mat noi TRUC TIEP (khong qua mux)
+//   Thanh TRUOC: S1..S8 = A0..A7  |   Thanh SAU: S1..S8 = A8..A15
+// Mang noi bo 16 phan tu: 0..7 = TRUOC, 8..15 = SAU.
 // ============================================================================
-static int  values[NUM_CHANNELS];
-static int  minValues[NUM_CHANNELS];
-static int  maxValues[NUM_CHANNELS];
+const uint8_t NUM_EYES = 2 * EYES_PER_LINE;
+static int  values[NUM_EYES];
+static int  minValues[NUM_EYES];
+static int  maxValues[NUM_EYES];
 static bool showRange = false;
 static bool linePrint = false;   // Tat mac dinh de khong lan voi ket qua test dong co; bat bang lenh P
 static unsigned long lastReport = 0;
 
-static void selectChannel(uint8_t ch) {
-  digitalWrite(MUX_S0, (ch >> 0) & 0x01);
-  digitalWrite(MUX_S1, (ch >> 1) & 0x01);
-  digitalWrite(MUX_S2, (ch >> 2) & 0x01);
-  digitalWrite(MUX_S3, (ch >> 3) & 0x01);
+static uint8_t eyePin(uint8_t idx) {
+  return idx < EYES_PER_LINE ? LINE_PINS[idx] : REAR_LINE_PINS[idx - EYES_PER_LINE];
 }
 
-static int readChannel(uint8_t ch) {
-  selectChannel(ch);
-  delayMicroseconds(MUX_SETTLE_US);
-  analogRead(MUX_SIG);                 // Bo lan doc dau: tu lay mau ADC con giu dien ap kenh cu
+static int readPin(uint8_t pin) {
+  analogRead(pin);                     // Bo lan doc dau: tu lay mau ADC con giu dien ap chan truoc
   long sum = 0;
-  for (uint8_t i = 0; i < ADC_SAMPLES; i++) {
-    sum += analogRead(MUX_SIG);
+  for (uint8_t k = 0; k < ADC_SAMPLES; k++) {
+    sum += analogRead(pin);
   }
   return (int)(sum / ADC_SAMPLES);
 }
 
 static void resetRange() {
-  for (uint8_t ch = 0; ch < NUM_CHANNELS; ch++) {
-    minValues[ch] = 1023;
-    maxValues[ch] = 0;
+  for (uint8_t i = 0; i < NUM_EYES; i++) {
+    minValues[i] = 1023;
+    maxValues[i] = 0;
   }
 }
 
-static bool channelShown(uint8_t ch) {
-  bool front = (uint8_t)(ch - FRONT_BASE_CH) < EYES_PER_LINE;   // Dung ca khi FRONT_BASE_CH = 0
-  return front ? SHOW_FRONT : SHOW_REAR;
-}
-
 static void scanAll() {
-  for (uint8_t ch = 0; ch < NUM_CHANNELS; ch++) {
-    if (!channelShown(ch)) continue;              // Thanh tat (vd LINE SAU) -> khong quet
-    int v = readChannel(ch);
-    values[ch] = v;
-    if (v < minValues[ch]) minValues[ch] = v;
-    if (v > maxValues[ch]) maxValues[ch] = v;
+  for (uint8_t i = 0; i < NUM_EYES; i++) {
+    if (i >= EYES_PER_LINE && !REAR_LINE_ENABLED) { values[i] = 0; continue; }
+    int v = readPin(eyePin(i));
+    values[i] = v;
+    if (v < minValues[i]) minValues[i] = v;
+    if (v > maxValues[i]) maxValues[i] = v;
   }
 }
 
@@ -60,12 +53,12 @@ static void printPadded(int v) {
 }
 
 // In 8 gia tri cua 1 thanh thanh 2 dong, moi dong 4 mat
-static void printEightRow(const int *arr, uint8_t firstChannel) {
+static void printEightRow(const int *arr, uint8_t first) {
   for (uint8_t i = 0; i < EYES_PER_LINE; i++) {
     Serial.print('S');
     Serial.print(i + 1);
     Serial.print(F(": "));
-    printPadded(arr[firstChannel + i]);
+    printPadded(arr[first + i]);
     if (i == 3 || i == 7) Serial.println();
     else Serial.print(F(" | "));
   }
@@ -73,42 +66,25 @@ static void printEightRow(const int *arr, uint8_t firstChannel) {
 
 static void printReport() {
   Serial.println(F("========== LINE SENSOR =========="));
-  if (SHOW_FRONT) {
-    Serial.print(F("LINE TRUOC (C"));
-    Serial.print(FRONT_BASE_CH);
-    Serial.print(F("-C"));
-    Serial.print(FRONT_BASE_CH + EYES_PER_LINE - 1);
-    Serial.println(F("):"));
-    printEightRow(values, FRONT_BASE_CH);
+  Serial.println(F("LINE TRUOC (S1..S8 = A0..A7):"));
+  printEightRow(values, 0);
+  if (REAR_LINE_ENABLED) {
+    Serial.println(F("LINE SAU (S1..S8 = A8..A15):"));
+    printEightRow(values, EYES_PER_LINE);
   }
-  if (SHOW_FRONT && SHOW_REAR) Serial.println();
-  if (SHOW_REAR) {
-    Serial.print(F("LINE SAU (C"));
-    Serial.print(REAR_BASE_CH);
-    Serial.print(F("-C"));
-    Serial.print(REAR_BASE_CH + EYES_PER_LINE - 1);
-    Serial.println(F("):"));
-    printEightRow(values, REAR_BASE_CH);
-  }
-
   if (showRange) {
-    int delta[NUM_CHANNELS];
-    for (uint8_t ch = 0; ch < NUM_CHANNELS; ch++) delta[ch] = maxValues[ch] - minValues[ch];
+    int delta[NUM_EYES];
+    for (uint8_t i = 0; i < NUM_EYES; i++) delta[i] = maxValues[i] - minValues[i];
     Serial.println(F("---- MIN / MAX / DELTA (tu lan xoa 'X') ----"));
-    const uint8_t bases[2] = {FRONT_BASE_CH, REAR_BASE_CH};
-    for (uint8_t line = 0; line < 2; line++) {
-      if ((line == 0 && !SHOW_FRONT) || (line == 1 && !SHOW_REAR)) continue;
-      uint8_t base = bases[line];
-      const __FlashStringHelper *name = (line == 0) ? F("LINE TRUOC") : F("LINE SAU");
-      Serial.print(name);
-      Serial.println(F(" MIN:"));
-      printEightRow(minValues, base);
-      Serial.print(name);
-      Serial.println(F(" MAX:"));
-      printEightRow(maxValues, base);
-      Serial.print(name);
-      Serial.println(F(" DELTA:"));
-      printEightRow(delta, base);
+    for (uint8_t bar = 0; bar < (REAR_LINE_ENABLED ? 2 : 1); bar++) {
+      const __FlashStringHelper *name = bar == 0 ? F("LINE TRUOC") : F("LINE SAU");
+      uint8_t first = bar * EYES_PER_LINE;
+      Serial.print(name); Serial.println(F(" MIN:"));
+      printEightRow(minValues, first);
+      Serial.print(name); Serial.println(F(" MAX:"));
+      printEightRow(maxValues, first);
+      Serial.print(name); Serial.println(F(" DELTA:"));
+      printEightRow(delta, first);
     }
   }
   Serial.println(F("================================="));
@@ -116,12 +92,7 @@ static void printReport() {
 
 // ---------------- Giao dien module ----------------
 void lineInit() {
-  pinMode(MUX_S0, OUTPUT);
-  pinMode(MUX_S1, OUTPUT);
-  pinMode(MUX_S2, OUTPUT);
-  pinMode(MUX_S3, OUTPUT);
-  pinMode(MUX_SIG, INPUT);
-  selectChannel(0);
+  for (uint8_t i = 0; i < (REAR_LINE_ENABLED ? NUM_EYES : EYES_PER_LINE); i++) pinMode(eyePin(i), INPUT);
   resetRange();
 }
 
@@ -154,8 +125,8 @@ bool linePrintEnabled() {
 }
 
 void lineReadBar(bool front, int out[]) {
-  uint8_t base = front ? FRONT_BASE_CH : REAR_BASE_CH;
+  const uint8_t *pins = front ? LINE_PINS : REAR_LINE_PINS;
   for (uint8_t i = 0; i < EYES_PER_LINE; i++) {
-    out[i] = readChannel(base + i);
+    out[i] = (front || REAR_LINE_ENABLED) ? readPin(pins[i]) : 0;   // Thanh SAU tat -> 0
   }
 }

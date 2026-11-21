@@ -1,5 +1,5 @@
 #pragma once
-// Bam line bang thanh line TRUOC (8 mat, kenh FRONT_BASE_CH..+7 trong config.h).
+// Bam line bang thanh line TRUOC (8 mat noi truc tiep A0..A7; thanh SAU A8..A15 chi lay mau / xem, LINE_PINS trong config.h).
 //  - Hieu chuan 2 buoc (nut D36): lan 1 tren VACH DEN, lan 2 (trong LF_CAL_WAIT_MS) tren NEN TRANG.
 //    Moi buoc lay trung binh + lech chuan, luu EEPROM ngay. Mat hong / nhieu bi loai rieng.
 //  - Chay (nut D37 hoac lenh F): bo PD theo vi tri line, 2 banh tien voi PWM rieng.
@@ -9,8 +9,9 @@
 #include <Arduino.h>
 
 void lfLoadSaved();                                // Sau Serial.begin(): nap hieu chuan tu EEPROM
-bool lfCalNextIsWhite();                           // Lan nhan D36 nay la buoc TRANG? (goi TRUOC stopAll)
-void lfCalibrateStart(bool whiteStep);             // Nut D36. Nguoi goi phai stopAll() truoc
+// bar: 0 = thanh TRUOC (nut D48), 1 = thanh SAU (nut D52)
+bool lfCalNextIsWhite(uint8_t bar);                // Lan nhan nay la buoc TRANG? (goi TRUOC stopAll)
+void lfCalibrateStart(uint8_t bar, bool whiteStep); // Nguoi goi phai stopAll() truoc
 void lfStart();                                    // Nut D37 / lenh F. Nguoi goi phai stopAll() truoc
 bool lfRunning();
 bool lfBusy();                                     // Dang hieu chuan hoac dang chay

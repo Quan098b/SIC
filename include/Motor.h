@@ -24,6 +24,7 @@ void motorFinishRun(const __FlashStringHelper *reason, bool quiet);  // Phan cuo
 // Khong tu dung theo thoi gian: nguoi goi chiu trach nhiem gioi han thoi gian; motorsOff() de dung.
 bool motorDriveForward(uint8_t pwm);
 bool motorDriveLR(uint8_t pwmLeft, uint8_t pwmRight);   // Ca 2 banh TIEN, PWM rieng tung banh (bam line)
+bool motorDriveLRDir(uint8_t pwmLeft, uint8_t pwmRight, bool forward);  // forward = false: ca 2 banh LUI
 bool motorDriveCheck();           // Doc lai IN1..IN4 dang khop muc ghi? (false = loi driver/chap)
 bool motorIsDriving();            // Dang chay L/R/B hoac chay tien tu dong
 

@@ -78,17 +78,23 @@ void printHelp() {
   Serial.print(F(" | PHAI "));
   printPin(F("C1"), ENC_RIGHT_C1); printPin(F(" C2"), ENC_RIGHT_C2);
   Serial.println(F(" (polling 20 kHz)"));
-  Serial.print(F("Line: "));
-  printPin(F("S0"), MUX_S0); printPin(F(" S1"), MUX_S1); printPin(F(" S2"), MUX_S2);
-  printPin(F(" S3"), MUX_S3); printPin(F(" SIG"), MUX_SIG);
-  Serial.print(F(" | TRUOC=C"));
-  Serial.print(FRONT_BASE_CH);
-  Serial.print(F("..C"));
-  Serial.print(FRONT_BASE_CH + EYES_PER_LINE - 1);
-  Serial.print(F(" SAU=C"));
-  Serial.print(REAR_BASE_CH);
-  Serial.print(F("..C"));
-  Serial.println(REAR_BASE_CH + EYES_PER_LINE - 1);
+  Serial.print(F("Line TRUOC (noi truc tiep):"));
+  for (uint8_t i = 0; i < EYES_PER_LINE; i++) {
+    Serial.print(F(" S"));
+    Serial.print(i + 1);
+    Serial.print('=');
+    Serial.print('A');
+    Serial.print(LINE_PINS[i] - A0);
+  }
+  Serial.print(F(" | Line SAU:"));
+  for (uint8_t i = 0; i < EYES_PER_LINE; i++) {
+    Serial.print(F(" S"));
+    Serial.print(i + 1);
+    Serial.print('=');
+    Serial.print('A');
+    Serial.print(REAR_LINE_PINS[i] - A0);
+  }
+  Serial.println();
   Serial.println(F("Lenh (go roi Enter):"));
   Serial.println(F("  L / R / B = chay TRAI / PHAI / CA HAI (PWM hien tai, toi da 2 s)"));
   Serial.println(F("  + / -     = tang / giam PWM lan chay sau (40..150)"));
@@ -101,7 +107,9 @@ void printHelp() {
   if (BUTTONS_ENABLED) {
     Serial.print(F("  Nut D"));
     Serial.print(BUTTON_LEARN);
-    Serial.print(F(" = hieu chuan line TRUOC (keo qua vach den) | Nut D"));
+    Serial.print(F(" = lay mau line TRUOC | Nut D"));
+    Serial.print(BUTTON_LEARN_REAR);
+    Serial.print(F(" = lay mau line SAU (moi thanh: lan 1 tren DEN, lan 2 tren TRANG) | Nut D"));
     Serial.print(BUTTON_RUN);
     Serial.println(F(" = chay / dung bam line"));
   } else {

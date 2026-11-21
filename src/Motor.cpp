@@ -278,11 +278,24 @@ bool motorDriveForward(uint8_t pwm) {
   return motorDriveLR(pwm, pwm);
 }
 
+// Ca 2 banh LUI (dao chieu so voi setDirections)
+static void setDirectionsBack() {
+  digitalWrite(MOTOR_L_INA, MOTOR_L_REVERSE ? HIGH : LOW);
+  digitalWrite(MOTOR_L_INB, MOTOR_L_REVERSE ? LOW : HIGH);
+  digitalWrite(MOTOR_R_INA, MOTOR_R_REVERSE ? HIGH : LOW);
+  digitalWrite(MOTOR_R_INB, MOTOR_R_REVERSE ? LOW : HIGH);
+}
+
 bool motorDriveLR(uint8_t pwmLeft, uint8_t pwmRight) {
+  return motorDriveLRDir(pwmLeft, pwmRight, true);
+}
+
+bool motorDriveLRDir(uint8_t pwmLeft, uint8_t pwmRight, bool forward) {
   if (sideFault(true) || sideFault(false)) return false;
   if (pwmLeft > PWM_MAX_TEST)  pwmLeft = PWM_MAX_TEST;
   if (pwmRight > PWM_MAX_TEST) pwmRight = PWM_MAX_TEST;
-  setDirections(true, true);
+  if (forward) setDirections(true, true);
+  else         setDirectionsBack();
   analogWrite(MOTOR_L_EN, pwmLeft);
   analogWrite(MOTOR_R_EN, pwmRight);
   autoDrive = true;

@@ -12,13 +12,13 @@
 // Robot SIC - Arduino Mega 2560 - Serial 115200
 //
 //  Module:  config.h        - chan phan cung + hang so
-//           LineSensor      - 16 mat line qua CD74HC4067
+//           LineSensor      - line TRUOC A0..A7, line SAU A8..A15 (noi truc tiep)
 //           Encoder         - 2 encoder, polling Timer5 20 kHz (ISR duy nhat)
 //           Motor           - XY-160D, chay thu L/R/B, chan doan G/1..6
 //           SpeedControl    - tu lay mau K, chay dong bo T
 //           SerialCommand   - lenh Serial, dung khan cap S, stopAll()
 //           LineLearning    - doc nut (chong doi), mau MATCH + ARM (giu lai, hien khong gan nut)
-//           LineFollow      - nut D36 hieu chuan line truoc, nut D37 chay / dung bam line
+//           LineFollow      - D48 / D52 lay mau line TRUOC / SAU, D50 chay / dung bam line
 //
 // AN TOAN:
 //  - Moi chan dieu khien dong co = LOW khi khoi dong / reset (motorInit() chay TRUOC TIEN).
@@ -66,12 +66,13 @@ void loop() {
   encoderWatchUpdate(now);
   lineUpdate(now);
 
-  // Nut: 0 = D36 hieu chuan line truoc, 1 = D37 chay / dung bam line
+  // Nut: 0 = D48 lay mau line TRUOC, 1 = D50 chay / dung bam line, 2 = D52 lay mau line SAU
   int8_t button = learnPollButtons(now);
-  if (button == 0) {
-    bool whiteStep = lfCalNextIsWhite();    // Doc TRUOC stopAll (stopAll xoa trang thai cho buoc TRANG)
-    stopAll(F("nut hieu chuan"), true);     // Dung moi thu (ke ca dang chay) truoc khi hieu chuan
-    lfCalibrateStart(whiteStep);
+  if (button == 0 || button == 2) {
+    uint8_t bar = (button == 0) ? 0 : 1;    // 0 = TRUOC, 1 = SAU
+    bool whiteStep = lfCalNextIsWhite(bar); // Doc TRUOC stopAll (stopAll xoa trang thai cho buoc TRANG)
+    stopAll(F("nut lay mau line"), true);   // Dung moi thu (ke ca dang chay) truoc khi lay mau
+    lfCalibrateStart(bar, whiteStep);
   } else if (button == 1) {
     if (lfRunning()) {
       stopAll(F("nut chay"), false);

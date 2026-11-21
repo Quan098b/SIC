@@ -129,9 +129,11 @@ struct Button {
   bool lastRaw;
   unsigned long lastChange;
 };
-static Button buttons[2] = {
-  {BUTTON_LEARN, true, true, 0},
-  {BUTTON_RUN,  true, true, 0},
+const uint8_t NUM_BUTTONS = 3;
+static Button buttons[NUM_BUTTONS] = {
+  {BUTTON_LEARN,      true, true, 0},   // 0: lay mau den / trang line TRUOC
+  {BUTTON_RUN,        true, true, 0},   // 1: chay / dung bam line
+  {BUTTON_LEARN_REAR, true, true, 0},   // 2: lay mau den / trang line SAU
 };
 
 // Tich luy khi hoc mau (lay chenh lech so voi mau dau de tong binh phuong nho, chinh xac)
@@ -219,12 +221,12 @@ void learnInit() {
   resetMonitor(BAR_FRONT);
   resetMonitor(BAR_REAR);
   if (!BUTTONS_ENABLED) return;                // Nut chua noi: khong cau hinh chan nao
-  for (uint8_t i = 0; i < 2; i++) {
+  for (uint8_t i = 0; i < NUM_BUTTONS; i++) {
     pinMode(buttons[i].pin, INPUT_PULLUP);
   }
   delayMicroseconds(50);                       // Cho dien tro keo len on dinh
   unsigned long now = millis();
-  for (uint8_t i = 0; i < 2; i++) {
+  for (uint8_t i = 0; i < NUM_BUTTONS; i++) {
     bool raw = digitalRead(buttons[i].pin) == HIGH;
     buttons[i].stable = raw;                   // Dang giu nut luc reset -> khong tinh la 1 lan nhan
     buttons[i].lastRaw = raw;
@@ -235,7 +237,7 @@ void learnInit() {
 int8_t learnPollButtons(unsigned long now) {
   if (!BUTTONS_ENABLED) return -1;
   int8_t event = -1;
-  for (uint8_t i = 0; i < 2; i++) {
+  for (uint8_t i = 0; i < NUM_BUTTONS; i++) {
     Button &b = buttons[i];
     bool raw = digitalRead(b.pin) == HIGH;
     if (raw != b.lastRaw) {                    // Muc thay doi -> bat dau dem chong doi lai
@@ -275,9 +277,7 @@ void learnStart(bool front) {
   Serial.print(LEARN_MS);
   Serial.print(F(" ms (nut D"));
   Serial.print(front ? BUTTON_LEARN : BUTTON_RUN);
-  Serial.print(F(", kenh C"));
-  Serial.print(front ? FRONT_BASE_CH : REAR_BASE_CH);
-  Serial.print(F("..+7)"));
+  Serial.print(front ? F(", A0..A7)") : F(", A8..A15)"));
   Serial.println(F(" - dong co da dung, giu robot dung yen"));
 }
 
@@ -587,7 +587,7 @@ void learnArm() {
     return;
   }
   if (!anyPatternValid()) {
-    // Nut D36/D37 hien dung cho bam line (LineFollow), khong con hoc mau MATCH
+    // Nut D48/D50 hien dung cho bam line (LineFollow), khong con hoc mau MATCH
     Serial.println(F(">> Khong ARM duoc: chua co mau MATCH hop le. Dong co tiep tuc dung."));
     return;
   }
@@ -627,10 +627,10 @@ void learnDisarm() {
 
 void learnPrintStatus() {
   if (!BUTTONS_ENABLED) Serial.println(F("[NUT] Nut CHUA NOI (BUTTONS_ENABLED = false)"));
-  for (uint8_t i = 0; BUTTONS_ENABLED && i < 2; i++) {
+  for (uint8_t i = 0; BUTTONS_ENABLED && i < NUM_BUTTONS; i++) {
     Serial.print(F("[NUT] D"));
     Serial.print(buttons[i].pin);
-    Serial.print(i == 0 ? F(" (hieu chuan line truoc): ") : F(" (chay/dung bam line): "));
+    Serial.print(i == 0 ? F(" (lay mau line TRUOC): ") : i == 1 ? F(" (chay/dung bam line): ") : F(" (lay mau line SAU): "));
     Serial.print(digitalRead(buttons[i].pin) == HIGH ? F("NHA (HIGH)") : F("DANG NHAN (LOW)"));
     Serial.print(F(" | sau chong doi: "));
     Serial.println(buttons[i].stable ? F("NHA") : F("NHAN"));

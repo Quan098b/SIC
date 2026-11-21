@@ -1,7 +1,7 @@
 # Lỗi đã gặp – Robot SIC
 
 Nhật ký các lỗi gặp phải khi lắp ráp và lập trình robot (Arduino Mega 2560, XY-160D, JGB37-520, CD74HC4067), kèm nguyên nhân, cách xử lý và trạng thái.
-Mọi kết luận dưới đây đều dựa trên số liệu đo thật trên robot (Serial 115200, COM22). Cập nhật: 18/11/2026.
+Mọi kết luận dưới đây đều dựa trên số liệu đo thật trên robot (Serial 115200; COM22, từ 21/11 là COM11). Cập nhật: 21/11/2026.
 
 > **18/11/2026 – đã thay board Mega mới và đi dây lại.** Lỗi 1–16 thuộc board/sơ đồ cũ (chân D2–D10, D13, A1, D49/D51 cho nút… không còn đúng). Sơ đồ hiện tại xem mục *Sơ đồ chân board mới* bên dưới; lỗi mới từ #17.
 
@@ -32,6 +32,10 @@ Mọi kết luận dưới đây đều dựa trên số liệu đo thật trên
 | 21 | Chế độ thử không bao giờ thấy line nếu nhấn D37 khi robot đang trên line | Mức "trắng" lấy lúc nhấn nút → lấy nhầm màu đen | ✅ Đã sửa code – ⚠️ **chưa nạp / chưa thử lại** |
 | 22 | Bám line 10 s: bánh trái đếm gấp ~1,9 lần bánh phải | Chưa rõ (robot quay vòng hay động cơ lệch) | ❓ Chưa kiểm tra |
 | 23 | **Hiệu chuẩn D36 INVALID dù đặt line che cả 8 mắt; D37 trên vạch đen bánh không quay** | Code cũ lấy MAX/MIN trong 1 lần đo → chỉ thấy đen thì "trắng" = đen; chế độ thử lấy số đọc lúc nhấn D37 làm "trắng" | ✅ Viết lại: hiệu chuẩn 2 bước ĐEN/TRẮNG – ⚠️ **chưa hiệu chuẩn / chạy thật** |
+| 24 | **Qua mux CD74HC4067: S5–S7 kẹt cố định, S2 nhiễu ±150** (tối đa 4/8 mắt hợp lệ) | Mạch mux / dây vào mux (cùng module line nối thẳng thì 8/8) | ✅ Bỏ mux, nối thẳng chân analog |
+| 25 | Hạ PWM 80 → 45 mà robot gần như không chậm lại | Bánh nhấc lên: PWM 80 ≈ 3600–4300 xung/s, PWM 45 vẫn ≈ 2900–3400 xung/s | ✅ Điều khiển theo **tốc độ encoder** – ⚠️ chưa đo trên sàn |
+| 26 | PID cua ngược (thanh trước, rồi thanh sau khi chạy lùi) | Hướng lắp thanh (S1 nằm bên nào thân robot) | ✅ Cờ `LF_EYES_REVERSED` / `LF_REAR_EYES_REVERSED` |
+| 27 | Upload báo `could not open port 'COM22': FileNotFoundError` | Board nhận ở **COM11** / USB tuột | ✅ `platformio.ini` đổi sang COM11 |
 
 ---
 
@@ -160,6 +164,31 @@ Mọi kết luận dưới đây đều dựa trên số liệu đo thật trên
   - D37: mức trắng **chỉ** lấy từ hiệu chuẩn → đang trên vạch đen lúc nhấn vẫn thấy line và quay ngay. Vị trí có trọng số 8 mắt → PD. Chế độ thử: mất line → 2 bánh dừng chờ.
   - LineLearning không đồng thời điều khiển động cơ: `stopAll()` tắt ARM / auto-run trước khi hiệu chuẩn / chạy; `learnUpdate` bỏ qua khi `lfBusy()`.
 - **Đã kiểm tra trên robot:** build + nạp OK; khởi động báo "phien ban cu -> hieu chuan lai"; `F` từ chối đúng khi chưa có mẫu. **Chưa** hiệu chuẩn 2 bước / chưa chạy bánh với code mới.
+
+---
+
+## Sơ đồ chân hiện tại (21/11/2026)
+
+| Khối | Chân |
+|---|---|
+| XY-160D | ENA = **D4**, IN1 = D24, IN2 = D22 (kênh A, động cơ PHẢI) · ENB = **D7**, IN3 = D28, IN4 = D26 (kênh B, động cơ TRÁI) |
+| Encoder | TRÁI C1 = D32, C2 = D30 · PHẢI C1 = D36, C2 = D34 (polling Timer5 20 kHz) |
+| Line TRƯỚC | S1..S8 = **A0..A7** (nối thẳng, không mux) |
+| Line SAU | S1..S8 = **A8..A15** |
+| Nút | **D48** = lấy mẫu line TRƯỚC · **D52** = lấy mẫu line SAU (mỗi thanh: lần 1 trên ĐEN, lần 2 trên TRẮNG) · **D50** = chạy / dừng |
+| USB | COM11 |
+
+Module line: 8 kênh analog quang trở, đầu cắm 2 hàng `1 3 5 7 G` / `V+ 2 4 6 8` → cắm theo **số kênh** (1→A0/A8 …), không theo thứ tự chân vật lý.
+
+### 24. Mux làm hỏng 4 mắt
+- Qua CD74HC4067: S5–S7 đứng yên 806–866 dù trắng/đen, S2 nhiễu ±150 → 3–4/8 mắt hợp lệ sau 3 lần hiệu chuẩn.
+- Nối thẳng cùng module vào chân analog: **8/8 hợp lệ**, chênh trắng–đen 196–339, nhiễu ±1–6 → lỗi ở mux / dây vào mux.
+
+### 25. Bám line theo tốc độ encoder (2 vòng)
+- Vòng ngoài PID theo vị trí line → tốc độ mục tiêu từng bánh (xung/s): TRÁI = nền + bù, PHẢI = nền − bù; vào cua nền giảm tới 50 %.
+- Vòng trong PI từng bánh tự tìm PWM (trần 100). Muốn chậm/nhanh: chỉ đổi `LF_BASE_SPEED` (đang 1000 xung/s).
+- Thanh nào **lấy mẫu xong (bước TRẮNG) cuối cùng** thì D50 bám line bằng thanh đó: TRƯỚC → tiến, SAU → **lùi**. Lưu EEPROM.
+- Đã chạy thật: lùi theo thanh sau (sau khi đảo `LF_REAR_EYES_REVERSED`). **Chưa** chỉnh KP/KI/KD và tốc độ trên đường thật.
 
 ---
 
