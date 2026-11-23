@@ -129,11 +129,17 @@ struct Button {
   bool lastRaw;
   unsigned long lastChange;
 };
-const uint8_t NUM_BUTTONS = 3;
+const uint8_t NUM_BUTTONS = 6;
 static Button buttons[NUM_BUTTONS] = {
   {BUTTON_LEARN,      true, true, 0},   // 0: lay mau den / trang line TRUOC
   {BUTTON_RUN,        true, true, 0},   // 1: chay / dung bam line
   {BUTTON_LEARN_REAR, true, true, 0},   // 2: lay mau den / trang line SAU
+  {BUTTON_CONTINUE,   true, true, 0},   // 3: di tiep
+  {BUTTON_GO_BACK,    true, true, 0},   // 4: lui (thanh SAU)
+  {BUTTON_GO_FWD,     true, true, 0},   // 5: tien (thanh TRUOC)
+};
+static const char *const BUTTON_NAMES[NUM_BUTTONS] = {
+  "lay mau line TRUOC", "chay/dung bam line", "lay mau line SAU", "di tiep", "di LUI", "di TIEN"
 };
 
 // Tich luy khi hoc mau (lay chenh lech so voi mau dau de tong binh phuong nho, chinh xac)
@@ -630,7 +636,9 @@ void learnPrintStatus() {
   for (uint8_t i = 0; BUTTONS_ENABLED && i < NUM_BUTTONS; i++) {
     Serial.print(F("[NUT] D"));
     Serial.print(buttons[i].pin);
-    Serial.print(i == 0 ? F(" (lay mau line TRUOC): ") : i == 1 ? F(" (chay/dung bam line): ") : F(" (lay mau line SAU): "));
+    Serial.print(F(" ("));
+    Serial.print(BUTTON_NAMES[i]);
+    Serial.print(F("): "));
     Serial.print(digitalRead(buttons[i].pin) == HIGH ? F("NHA (HIGH)") : F("DANG NHAN (LOW)"));
     Serial.print(F(" | sau chong doi: "));
     Serial.println(buttons[i].stable ? F("NHA") : F("NHAN"));

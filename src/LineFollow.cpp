@@ -7,6 +7,8 @@
 #include "LineSensor.h"
 #include "Motor.h"
 #include "Encoder.h"
+#include "Obstacle.h"
+#include "ServoArm.h"
 
 // ============================================================================
 // BAM LINE BANG THANH TRUOC
@@ -59,6 +61,12 @@ static uint8_t curL = 0, curR = 0;
 static float curBaseSpd = 0, tgt[2] = {0, 0}, spd[2] = {0, 0}, wheelI[2] = {0, 0};
 static long  spdPrev[2] = {0, 0};
 static unsigned long spdMs = 0, wheelMs = 0;
+// Vat can (cam bien khoang cach)
+static bool obstPausing = false;       // Dang dung truoc vat can (servo len / ve)
+static bool obstArmed = true;          // false = dang bo qua vat can vua dung (chua qua no)
+static unsigned long obstPauseMs = 0, obstClearSince = 0;
+static long obstResumeL = 0, obstResumeR = 0;
+static uint8_t obstStops = 0;
 static bool driving = false;
 static uint8_t seenCnt = 0, lostCnt = 0;
 static EncSnap startL, startR;
@@ -468,6 +476,8 @@ static void printEyes() {
 // ---------------- Chay bam line ----------------
 static void finishRun(const __FlashStringHelper *reason) {
   motorsOff();
+  servoWriteUs(SERVO_PULSE_RUN);                      // Dung giua chung -> servo ve vi tri chay
+  obstPausing = false;
   lfState = LF_IDLE;
   driving = false;
   EncSnap l = encSnapL(), r = encSnapR();
@@ -527,6 +537,11 @@ void lfStart() {
   runStartMs = lastCtrlMs = lastPrintMs = lastSeenMs = prMs = now;
   driving = false;
   seenCnt = lostCnt = 0;
+  obstPausing = false;
+  servoWriteUs(SERVO_PULSE_RUN);
+  obstArmed = true;
+  obstClearSince = 0;
+  obstStops = 0;
   curPos = lastPos = pos;
   pidReset(pos, now);
   curL = curR = 0;
@@ -648,8 +663,47 @@ static void wheelStep(unsigned long now) {
   curR = out[1];
 }
 
+// ---------------- Vat can ----------------
+// Tra ve true neu 2 banh phai DUNG trong chu ky nay (dang dung truoc vat can).
+static bool obstacleStep(unsigned long now) {
+  if (!OBST_ENABLED || !obstPresent()) return false;
+  if (activeBar == 1 && !LF_OBST_WHEN_REVERSE) return false;
+  if (obstPausing) return true;                       // DUNG HAN, servo 2170 -> cho nut D40 / D42 / D44
+  int mm = obstDistanceMm();
+  if (!obstArmed) {
+    long trav = (labs(encSnapL().count - obstResumeL) + labs(encSnapR().count - obstResumeR)) / 2;
+    if (mm < 0 || mm > LF_OBST_CLEAR_MM) { if (obstClearSince == 0) obstClearSince = now | 1; }
+    else obstClearSince = 0;
+    if (trav >= LF_OBST_MIN_TRAVEL && obstClearSince && now - obstClearSince >= LF_OBST_CLEAR_MS) {
+      obstArmed = true;
+      Serial.print(F("[LF] DA QUA VAT CAN (di "));
+      Serial.print(trav);
+      Serial.println(F(" xung) -> theo doi vat can tiep theo"));
+    }
+    return false;
+  }
+  if (obstNear()) {
+    obstPausing = true;
+    obstPauseMs = now;
+    servoWriteUs(SERVO_PULSE_OBST);
+    obstStops++;
+    curL = curR = 0;
+    tgt[0] = tgt[1] = 0;
+    motorsOff();
+    Serial.print(F("[LF] VAT CAN "));
+    Serial.print(mm);
+    Serial.print(F(" mm < "));
+    Serial.print(LF_OBST_STOP_MM);
+    Serial.print(F(" -> DUNG HAN, servo len 2170 us (lan "));
+    Serial.print(obstStops);
+    Serial.println(F("). Nhan D40 di tiep | D42 lui | D44 tien."));
+    return true;
+  }
+  return false;
+}
+
 static void updateRun(unsigned long now) {
-  if (now - runStartMs >= (LF_TEST_MODE ? LF_TEST_MAX_RUN_MS : LF_MAX_RUN_MS)) {
+  if (!obstPausing && now - runStartMs >= (LF_TEST_MODE ? LF_TEST_MAX_RUN_MS : LF_MAX_RUN_MS)) {
     finishRun(F("het thoi gian toi da"));
     return;
   }
@@ -695,7 +749,8 @@ static void updateRun(unsigned long now) {
     }
   }
 
-  if (driving) {
+  bool obstHold = driving && obstacleStep(now);
+  if (driving && !obstHold) {
     // PID: line lech TRAI (pos < 0) -> banh trai cham, banh phai nhanh -> re trai
     float corr = pidStep(curPos, seen, now);
     // Vao cua (|e| lon) -> giam toc do nen de cham lai, de bam
@@ -729,7 +784,11 @@ static void updateRun(unsigned long now) {
     lastPrintMs = now;
     Serial.print(F("[LF] t="));
     Serial.print(now - runStartMs);
-    if (driving) {
+    if (obstHold) {
+      Serial.print(F(" DUNG HAN VAT CAN (servo 2170) "));
+      Serial.print((now - obstPauseMs) / 1000);
+      Serial.print(F(" s - cho D40/D42/D44"));
+    } else if (driving) {
       Serial.print(F(" QUAY vi tri="));
       Serial.print(curPos, 2);
       if (!seen) Serial.print(F("(mat)"));
@@ -750,6 +809,12 @@ static void updateRun(unsigned long now) {
       Serial.print(F(" P="));
       Serial.print(tgt[1], 0);
     }
+    if (obstPresent()) {
+      int mm = obstDistanceMm();
+      Serial.print(F(" | kc="));
+      if (mm < 0) Serial.print('-'); else Serial.print(mm);
+      if (!obstArmed) Serial.print(F("(bo qua)"));
+    }
     Serial.print(F(" | PWM T="));
     Serial.print(curL);
     Serial.print(F(" P="));
@@ -762,6 +827,79 @@ static void updateRun(unsigned long now) {
     printEyes();
     Serial.println();
   }
+}
+
+// ---------------- Nut D40 / D42 / D44 ----------------
+// Chay lai ngay (servo ve 840 CUNG LUC), bo qua vat can vua dung cho toi khi da di qua.
+static void resumeDriving(unsigned long now) {
+  if (obstPausing) runStartMs += now - obstPauseMs;   // Thoi gian dung o vat can khong tinh vao gioi han
+  obstPausing = false;
+  servoWriteUs(SERVO_PULSE_RUN);
+  obstArmed = false;
+  obstClearSince = 0;
+  obstResumeL = encSnapL().count;
+  obstResumeR = encSnapR().count;
+  pidReset(curPos, now);
+  wheelReset(now);
+  driveStartMs = winMs = now;
+  winL = obstResumeL;
+  winR = obstResumeR;
+}
+
+bool lfAtObstacle() { return lfState == LF_RUNNING && obstPausing; }
+
+void lfContinue() {
+  if (lfState == LF_RUNNING && obstPausing) {
+    resumeDriving(millis());
+    Serial.print(F("[LF] D40: DI TIEP ("));
+    Serial.print(activeBar == 0 ? F("TIEN") : F("LUI"));
+    Serial.println(F("), servo ve 840 us"));
+  } else if (lfState == LF_RUNNING) {
+    Serial.println(F("[LF] D40: dang chay roi."));
+  } else {
+    Serial.println(F("[LF] D40: dang dung -> bat dau bam line"));
+    lfStart();
+  }
+}
+
+bool lfGo(uint8_t bar) {
+  if (bar == 1 && !REAR_LINE_ENABLED) {
+    Serial.println(F("[LF] Thanh SAU dang tat -> khong lui duoc."));
+    return false;
+  }
+  if ((cals[bar].flags & HAS_BOTH) != HAS_BOTH || validCount(bar) < LF_MIN_VALID_EYES) {
+    Serial.print(F("[LF] TU CHOI "));
+    Serial.print(bar == 0 ? F("TIEN") : F("LUI"));
+    Serial.print(F(": thanh "));
+    Serial.print(barLabel(bar));
+    Serial.print(F(" chua lay mau du (nut D"));
+    Serial.print(bar == 0 ? BUTTON_LEARN : BUTTON_LEARN_REAR);
+    Serial.println(F(": DEN roi TRANG)."));
+    return false;
+  }
+  if (lfState == LF_RUNNING) {
+    unsigned long now = millis();
+    bool wasHeld = obstPausing;
+    activeBar = bar;                                  // Doi huong ngay (khong luu EEPROM)
+    primeFilter();
+    float pos = 0;
+    if (currentPos(pos)) curPos = lastPos = pos;
+    driving = false;                                  // Cho thay line o thanh moi (LF_CONFIRM chu ky)
+    seenCnt = lostCnt = 0;
+    motorsOff();
+    if (wasHeld) resumeDriving(now);
+    else { servoWriteUs(SERVO_PULSE_RUN); pidReset(curPos, now); wheelReset(now); }
+    Serial.print(F("[LF] "));
+    Serial.print(bar == 0 ? F("D44: DI TIEN (thanh TRUOC)") : F("D42: DI LUI (thanh SAU)"));
+    Serial.println(wasHeld ? F(", servo ve 840 us") : F(""));
+    return true;
+  }
+  if (lfState != LF_IDLE) return false;               // Dang lay mau: nguoi goi da stopAll truoc
+  activeBar = bar;
+  Serial.print(F("[LF] "));
+  Serial.println(bar == 0 ? F("D44: DI TIEN (thanh TRUOC)") : F("D42: DI LUI (thanh SAU)"));
+  lfStart();
+  return true;
 }
 
 // ---------------- Giao dien ----------------

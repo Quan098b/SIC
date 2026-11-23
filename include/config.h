@@ -103,6 +103,10 @@ const bool    BUTTONS_ENABLED = true;
 const uint8_t BUTTON_LEARN      = 48;         // Lay mau line TRUOC (A0..A7), luu EEPROM
 const uint8_t BUTTON_RUN        = 50;         // Bat dau / dung bam line
 const uint8_t BUTTON_LEARN_REAR = 52;         // Lay mau line SAU (A8..A15), luu EEPROM
+// 22/11/2026: 3 nut dieu khien chay (dung duoc o MOI truong hop, ke ca dang dung han truoc vat can):
+const uint8_t BUTTON_CONTINUE   = 40;         // Di tiep theo huong cu (dang dung o vat can / dang dung yen)
+const uint8_t BUTTON_GO_BACK    = 42;         // Bam line bang thanh SAU, 2 banh LUI
+const uint8_t BUTTON_GO_FWD     = 44;         // Bam line bang thanh TRUOC, 2 banh TIEN
 const unsigned long BUTTON_DEBOUNCE_MS = 40;  // Chong doi 30..50 ms
 
 // ---------------- Bam line bang thanh TRUOC (LineFollow) ----------------
@@ -170,7 +174,7 @@ const float         LF_I_RESET_ERR   = 2.5f;   // |e| lon hon (sap mat line / cu
 // CHE DO THU: khong thay line -> 2 banh DUNG va CHO line (khong ket thuc lan chay), thay lai -> chay tiep.
 // false: khong thay line luc nhan D37 -> tu choi; mat line qua LF_LOST_MS -> ket thuc lan chay.
 const bool          LF_TEST_MODE       = true;
-const unsigned long LF_TEST_MAX_RUN_MS = 60000;  // Gom ca thoi gian dung cho line
+const unsigned long LF_TEST_MAX_RUN_MS = 120000; // Gom ca thoi gian dung cho line / dung vat can
 // An toan
 const unsigned long LF_LOST_MS        = 300;   // (Che do thuong) mat line qua thoi gian nay -> dung
 const unsigned long LF_MAX_RUN_MS     = 30000; // (Che do thuong) moi lan chay toi da 30 s
@@ -178,6 +182,31 @@ const unsigned long LF_STALL_CHECK_MS = 1000;  // Sau khi bat dau quay bao lau t
 const unsigned long LF_STALL_WINDOW_MS = 500;
 const long          LF_STALL_MIN_COUNTS = 60;  // Tong xung 2 banh moi cua so it hon -> ket/mat nguon
 const unsigned long LF_PRINT_MS       = 250;   // In trang thai khi chay
+// ---------------- Cam bien khoang cach VL53L1X / VL53L0X (I2C, SDA = D20, SCL = D21) ----------------
+// Dang bam line, vat can gan hon LF_OBST_STOP_MM -> DUNG HAN, servo len SERVO_PULSE_OBST.
+// Chi chay lai khi nhan D40 (di tiep), D42 (lui) hoac D44 (tien) -> servo ve SERVO_PULSE_RUN CUNG LUC.
+// Sau khi chay tiep: BO QUA vat can (khoi to, cam bien van thay) cho toi khi DA QUA no:
+//   di du LF_OBST_MIN_TRAVEL xung encoder (TB 2 banh) VA khoang cach > LF_OBST_CLEAR_MM lien tuc LF_OBST_CLEAR_MS.
+// Sau do moi theo doi de dung o vat can tiep theo.
+const bool          OBST_ENABLED          = true;
+const unsigned long OBST_PERIOD_MS        = 50;     // Do lien tuc moi 50 ms
+const int           OBST_MAX_MM           = 2000;   // Lon hon -> coi nhu khong co vat
+const uint8_t       OBST_CONFIRM          = 3;      // So lan do lien tiep < nguong moi tinh la vat can
+const int           LF_OBST_STOP_MM       = 300;    // Duoi 30 cm -> dung
+const int           LF_OBST_CLEAR_MM      = 350;    // Xa hon 35 cm (tre 5 cm) -> da het vat can
+const unsigned long LF_OBST_CLEAR_MS      = 300;    // ... lien tuc 0.3 s
+const long          LF_OBST_MIN_TRAVEL    = 1500;   // Xung encoder toi thieu phai di sau khi chay tiep (CAN CHINH)
+const bool          LF_OBST_WHEN_REVERSE  = true;   // 22/11/2026: cam bien lap BEN PHAI (nhin ngang) -> dung ca khi TIEN lan LUI
+
+// ---------------- Servo (D5, Timer3 phan cung) ----------------
+// Dang chay: SERVO_PULSE_RUN. Gap vat can: dung han, SERVO_PULSE_OBST. Nhan D40 / D42 / D44:
+// servo ve SERVO_PULSE_RUN dong thoi robot chay.
+const uint8_t       SERVO_PIN        = 5;
+const uint16_t      SERVO_PULSE_RUN  = 840;    // us - dang di
+const uint16_t      SERVO_PULSE_90   = 1500;   // us - giu lai, khong dung
+const uint16_t      SERVO_PULSE_OBST = 2170;   // us - gap vat can
+const unsigned long SERVO_MOVE_MS    = 700;    // Chi dung cho lenh thu J
+
 // EEPROM hieu chuan line (sau vung mau LineLearning): thanh TRUOC tai EEPROM_LF_ADDR,
 // thanh SAU tai EEPROM_LF_ADDR + EEPROM_LF_STRIDE.
 const int      EEPROM_LF_ADDR    = 256;
@@ -230,25 +259,38 @@ static_assert(AUTO_RUN_MAX_MS <= RUN_LIMIT_MS, "AUTO_RUN_MAX_MS phai <= 2 s");
 // Kiem tra luc bien dich: nut khong trung chan nao dang dung
 constexpr bool pinFreeForButton(uint8_t p) {
   return !(p >= A0 && p <= A15) &&              // 16 mat line (TRUOC A0..A7, SAU A8..A15)
+         p != 20 && p != 21 &&                  // I2C cam bien khoang cach (SDA, SCL)
+         p != SERVO_PIN && p != 2 && p != 3 &&  // Servo D5 (Timer3; D2, D3 cung Timer3)
          p != DRV_ENA1 && p != DRV_IN1 && p != DRV_IN2 && p != DRV_ENA2 && p != DRV_IN3 &&
          p != DRV_IN4 &&
          p != ENC_LEFT_C1 && p != ENC_LEFT_C2 && p != ENC_RIGHT_C1 && p != ENC_RIGHT_C2 &&
          p != 0 && p != 1 &&                    // Serial USB
-         !(p >= 44 && p <= 46);                 // PWM cua Timer5 (Timer5 dung cho encoder)
+         true;                                  // D44..D46 lam NUT (INPUT) duoc: chi cam xuat PWM (Timer5 = encoder)
 }
-static_assert(BUTTON_LEARN != BUTTON_RUN && BUTTON_LEARN != BUTTON_LEARN_REAR && BUTTON_RUN != BUTTON_LEARN_REAR,
-              "Hai nut trung chan");
+constexpr uint8_t ALL_BUTTONS[] = {BUTTON_LEARN, BUTTON_RUN, BUTTON_LEARN_REAR,
+                                   BUTTON_CONTINUE, BUTTON_GO_BACK, BUTTON_GO_FWD};
+constexpr int NUM_ALL_BUTTONS = sizeof(ALL_BUTTONS) / sizeof(ALL_BUTTONS[0]);
+constexpr bool buttonsDistinct(int i, int j) {
+  return i >= NUM_ALL_BUTTONS ? true
+       : j >= NUM_ALL_BUTTONS ? buttonsDistinct(i + 1, i + 2)
+       : (ALL_BUTTONS[i] != ALL_BUTTONS[j] && buttonsDistinct(i, j + 1));
+}
+constexpr bool buttonsFree(int i) {
+  return i >= NUM_ALL_BUTTONS ? true : (pinFreeForButton(ALL_BUTTONS[i]) && buttonsFree(i + 1));
+}
+static_assert(buttonsDistinct(0, 1), "Hai nut trung chan");
 // ENA phai la chan PWM KHONG thuoc Timer5 (Timer5 dung cho encoder)
 static_assert(!(DRV_ENA1 >= 44 && DRV_ENA1 <= 46) && !(DRV_ENA2 >= 44 && DRV_ENA2 <= 46),
               "ENA khong duoc dung D44..D46 (Timer5 dang lay mau encoder)");
-static_assert(!BUTTONS_ENABLED || (pinFreeForButton(BUTTON_LEARN) && pinFreeForButton(BUTTON_RUN) &&
-                                   pinFreeForButton(BUTTON_LEARN_REAR)),
+static_assert(!BUTTONS_ENABLED || buttonsFree(0),
               "Nut hoc mau trung chan dang dung");
 
 // Kiem tra luc bien dich: chan line / driver / encoder khong trung nhau
 constexpr uint8_t USED_PINS[] = {
   A0, A1, A2, A3, A4, A5, A6, A7,
   A8, A9, A10, A11, A12, A13, A14, A15,
+  20, 21,                                       // I2C cam bien khoang cach
+  SERVO_PIN,
   DRV_ENA1, DRV_IN1, DRV_IN2, DRV_ENA2, DRV_IN3, DRV_IN4,
   ENC_LEFT_C1, ENC_LEFT_C2, ENC_RIGHT_C1, ENC_RIGHT_C2
 };

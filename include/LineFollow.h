@@ -18,3 +18,6 @@ bool lfBusy();                                     // Dang hieu chuan hoac dang 
 void lfStop(const __FlashStringHelper *reason);    // Goi tu stopAll()
 void lfUpdate(unsigned long now);                  // Goi moi vong loop()
 void lfPrintStatus();                              // In trong lenh M
+bool lfAtObstacle();                               // Dang DUNG HAN truoc vat can?
+void lfContinue();                                 // Nut D40: di tiep (servo ve 840 cung luc) / bat dau chay
+bool lfGo(uint8_t bar);                            // Nut D42 (bar 1, LUI) / D44 (bar 0, TIEN): o moi truong hop

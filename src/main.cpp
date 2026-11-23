@@ -7,6 +7,8 @@
 #include "SerialCommand.h"
 #include "LineLearning.h"
 #include "LineFollow.h"
+#include "Obstacle.h"
+#include "ServoArm.h"
 
 // ============================================================================
 // Robot SIC - Arduino Mega 2560 - Serial 115200
@@ -19,6 +21,8 @@
 //           SerialCommand   - lenh Serial, dung khan cap S, stopAll()
 //           LineLearning    - doc nut (chong doi), mau MATCH + ARM (giu lai, hien khong gan nut)
 //           LineFollow      - D48 / D52 lay mau line TRUOC / SAU, D50 chay / dung bam line
+//           Obstacle        - VL53L1X / VL53L0X (I2C D20/D21): vat can < 30 cm -> dung 4 s, lenh O
+//           ServoArm        - servo D5 (Timer3): chay 840 us, vat can 2170 us, lenh J thu
 //
 // AN TOAN:
 //  - Moi chan dieu khien dong co = LOW khi khoi dong / reset (motorInit() chay TRUOC TIEN).
@@ -32,7 +36,10 @@ void setup() {
   // 1) Dong co DUNG truoc tien: moi chan dieu khien = LOW
   motorInit();
 
-  // 2) Line
+  // 2) Servo ve 840 us ngay khi khoi dong
+  servoInit();
+
+  // 2b) Line
   lineInit();
 
   // 3) Encoder
@@ -46,6 +53,7 @@ void setup() {
   printDriverFaults();
   learnLoadSaved();       // Mau MATCH tu EEPROM (van DISARMED, dong co dung)
   lfLoadSaved();          // Hieu chuan bam line tu EEPROM (khong tu chay)
+  obstInit();             // Cam bien khoang cach VL53L1X / VL53L0X (I2C D20/D21)
   Serial.println(F(">> Khoi dong xong. Moi chan dieu khien dong co = LOW (tru chan bi khoa bao ve), cho lenh."));
 }
 
@@ -66,7 +74,7 @@ void loop() {
   encoderWatchUpdate(now);
   lineUpdate(now);
 
-  // Nut: 0 = D48 lay mau line TRUOC, 1 = D50 chay / dung bam line, 2 = D52 lay mau line SAU
+  // Nut: 0 = D48 lay mau TRUOC, 1 = D50 chay/dung, 2 = D52 lay mau SAU, 3 = D40 di tiep, 4 = D42 lui, 5 = D44 tien
   int8_t button = learnPollButtons(now);
   if (button == 0 || button == 2) {
     uint8_t bar = (button == 0) ? 0 : 1;    // 0 = TRUOC, 1 = SAU
@@ -80,7 +88,15 @@ void loop() {
       stopAll(F("bat dau bam line"), true);
       lfStart();
     }
+  } else if (button == 3) {
+    if (!lfRunning()) stopAll(F("nut di tiep"), true);   // Dang dung yen: dung moi che do khac truoc
+    lfContinue();
+  } else if (button == 4 || button == 5) {
+    uint8_t bar = (button == 4) ? 1 : 0;                  // D42 = thanh SAU (lui), D44 = thanh TRUOC (tien)
+    if (!lfRunning()) stopAll(bar ? F("nut lui") : F("nut tien"), true);
+    lfGo(bar);
   }
+  obstUpdate(now);
   lfUpdate(now);
   learnUpdate(now, speedControlActive() || motorRunActive() || lfBusy());
 }

@@ -6,6 +6,8 @@
 #include "SpeedControl.h"
 #include "LineLearning.h"
 #include "LineFollow.h"
+#include "Obstacle.h"
+#include "ServoArm.h"
 
 // ============================================================================
 // Lenh Serial (go ky tu roi nhan Enter; khong phan biet hoa/thuong):
@@ -112,13 +114,20 @@ void printHelp() {
     Serial.print(F(" = lay mau line SAU (moi thanh: lan 1 tren DEN, lan 2 tren TRANG) | Nut D"));
     Serial.print(BUTTON_RUN);
     Serial.println(F(" = chay / dung bam line"));
+    Serial.print(F("  Nut D"));
+    Serial.print(BUTTON_CONTINUE);
+    Serial.print(F(" = di tiep | Nut D"));
+    Serial.print(BUTTON_GO_BACK);
+    Serial.print(F(" = bam line LUI (thanh SAU) | Nut D"));
+    Serial.print(BUTTON_GO_FWD);
+    Serial.println(F(" = bam line TIEN (thanh TRUOC) - moi truong hop; gap vat can < 30 cm -> DUNG HAN"));
   } else {
     Serial.println(F("  Nut: CHUA NOI (tat)"));
   }
   Serial.println(F("  F         = chay / dung bam line (giong nut chay)"));
   Serial.println(F("  A = ARM (chay thu khi MATCH) | N = DISARM / xoa FAULT | M = trang thai mau"));
   Serial.println(F("  C = xoa mau line da luu (RAM + EEPROM)"));
-  Serial.println(F("  E = xem encoder | Z = xoa encoder ve 0"));
+  Serial.println(F("  E = xem encoder | Z = xoa encoder ve 0 | O = xem cam bien khoang cach | J = thu servo D5"));
   Serial.println(F("  P = bat/tat in line | D = bang MIN/MAX/DELTA line | X = xoa MIN/MAX line"));
   Serial.println(F("  H = huong dan"));
   Serial.print(F("PWM hien tai: "));
@@ -182,6 +191,11 @@ static void handleCommand(const char *cmd) {
       }
       break;
     case 'E': printEncoders(); break;
+    case 'O': obstPrint(); break;
+    case 'J':
+      stopAll(F("thu servo"), true);
+      servoTest();
+      break;
     case 'Z':
       encZeroBoth();
       Serial.println(F(">> Da dua encoder trai/phai ve 0"));
