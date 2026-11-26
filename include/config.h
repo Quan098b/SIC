@@ -11,13 +11,13 @@ const unsigned long SERIAL_BAUD = 115200;
 
 // ---------------- Cam bien line (noi TRUC TIEP, khong qua mux) ----------------
 // 19/11/2026: bo mach CD74HC4067, 8 mat moi thanh noi thang vao chan analog.
-// 21/11/2026 (nguoi dung, chot): thanh TRUOC = A0..A7 (S1 -> A0 ... S8 -> A7),
-//                                thanh SAU   = A8..A15 (S1 -> A8 ... S8 -> A15).
+// 25/11/2026 (nguoi dung): DOI SAU <-> TRUOC: thanh TRUOC = A8..A15 (S1 -> A8 ... S8 -> A15),
+//                                         thanh SAU   = A0..A7  (S1 -> A0 ... S8 -> A7).
 // Module: VCC -> 5V, GND -> GND (chung GND voi Mega). Bam line chi dung thanh TRUOC.
 const uint8_t EYES_PER_LINE = 8;
-const uint8_t LINE_PINS[EYES_PER_LINE]      = {A0, A1, A2, A3, A4, A5, A6, A7};       // Thanh TRUOC
+const uint8_t LINE_PINS[EYES_PER_LINE]      = {A8, A9, A10, A11, A12, A13, A14, A15}; // Thanh TRUOC
 const bool    REAR_LINE_ENABLED             = true;
-const uint8_t REAR_LINE_PINS[EYES_PER_LINE] = {A8, A9, A10, A11, A12, A13, A14, A15}; // Thanh SAU
+const uint8_t REAR_LINE_PINS[EYES_PER_LINE] = {A0, A1, A2, A3, A4, A5, A6, A7};       // Thanh SAU
 
 // ---------------- XY-160D (driver dong co) ----------------
 // Chan Arduino -> XY-160D, dat ten theo KENH cua driver (dung theo day thuc te):
@@ -100,9 +100,9 @@ const float K_SYNC    = 0.05f;  // PWM bu cho moi xung lech tong giua hai banh
 // 21/11/2026 (nguoi dung): D48 = lay mau line TRUOC, D52 = lay mau line SAU (moi thanh: lan 1 tren DEN,
 // lan 2 tren TRANG), D50 = chay / dung bam line. (Module line 8 kenh analog quang tro.)
 const bool    BUTTONS_ENABLED = true;
-const uint8_t BUTTON_LEARN      = 48;         // Lay mau line TRUOC (A0..A7), luu EEPROM
+const uint8_t BUTTON_LEARN      = 48;         // Lay mau line TRUOC (A8..A15), luu EEPROM
 const uint8_t BUTTON_RUN        = 50;         // Bat dau / dung bam line
-const uint8_t BUTTON_LEARN_REAR = 52;         // Lay mau line SAU (A8..A15), luu EEPROM
+const uint8_t BUTTON_LEARN_REAR = 52;         // Lay mau line SAU (A0..A7), luu EEPROM
 // 22/11/2026: 3 nut dieu khien chay (dung duoc o MOI truong hop, ke ca dang dung han truoc vat can):
 const uint8_t BUTTON_CONTINUE   = 40;         // Di tiep theo huong cu (dang dung o vat can / dang dung yen)
 const uint8_t BUTTON_GO_BACK    = 42;         // Bam line bang thanh SAU, 2 banh LUI
@@ -136,13 +136,33 @@ const uint8_t       LF_CONFIRM = 3;             // So chu ky lien tiep de xac nh
 // LF_EYES_REVERSED = true: thanh lap nguoc (S1 nam ben PHAI robot) -> dao dau vi tri.
 // 19/11/2026: chay that bi cua SAI chieu (dong co L/R/B da kiem tra dung) -> thanh C0-C7 lap nguoc.
 // 21/11/2026: thanh moi A1..A8 chay that bi cua NGUOC -> dat false.
+// 25/11/2026: sau khi doi sau <-> truoc, chay that PID bi NGUOC voi true -> false.
 const bool          LF_EYES_REVERSED = false;
 // THANH SAU (chay LUI): true neu S1 (A8) nam ben PHAI than robot. Vi tri tinh theo trai/phai THAN robot,
 // nen khi lui van dung cong thuc: TRAI = nen + bu, PHAI = nen - bu. Neu chay lui bi cua NGUOC -> doi co nay.
 // 21/11/2026: chay LUI that bi cua NGUOC -> dat true.
-const bool          LF_REAR_EYES_REVERSED = true;
-// Thanh nao LAY MAU XONG (buoc TRANG) CUOI CUNG thi D50 bam line bang thanh do:
-//   TRUOC -> 2 banh TIEN, SAU -> 2 banh LUI. Luu EEPROM (giu sau khi tat may).
+const bool          LF_REAR_EYES_REVERSED = true;   // 25/11: doi sau <-> truoc, PID nguoc voi false -> true
+// 23/11/2026: nhan CHAY (D50 / D40 khi dung yen / lenh F): LUI THANG cho toi khi thanh TRUOC THAY LINE
+// (LF_CONFIRM chu ky lien tiep) roi bam line ngay. Lui qua LF_BACKUP_MAX_MS ma chua thay -> DUNG HAN.
+// (truoc: lui co dinh LF_BACKUP_MS, roi bam line bang thanh
+// TRUOC (tien). Lay mau D48 (TRUOC) / D52 (SAU) giu nguyen, KHONG con quyet dinh huong chay.
+const unsigned long LF_BACKUP_MAX_MS = 2300;    // Lui toi da 2.3 s; qua ma chua thay line -> dung han
+const unsigned long LF_BACKUP_IGNORE_MS = 1000; // 1 s dau BO QUA line (mau o xuat phat giong den)
+// Sau khi lui thay line: CUA PHAI (banh TRAI tien, banh PHAI dung) cho toi khi 1 trong 4 MAT GIUA (S3..S6)
+// thay line (LF_CONFIRM chu ky) -> bam line PID. Qua LF_TURN_MAX_MS chua thay -> dung han.
+const float         LF_TURN_SPEED   = 700.0f;   // Toc do banh TRAI khi cua phai (xung/s, vong toc do encoder)
+const unsigned long LF_TURN_MAX_MS  = 3000;
+const uint8_t       LF_MID_FIRST    = 2;        // Mat giua: S3 (chi so 2) ..
+const uint8_t       LF_MID_LAST     = 5;        //           .. S6 (chi so 5)
+// Lui THANG, DONG BO: banh CHU (LF_BACKUP_LEAD) chay PWM co dinh LF_BACKUP_PWM; banh con lai PI bam theo
+// ca TOC DO lan TONG XUNG cua banh chu -> 2 banh di cung quang duong (khong lech huong).
+// 23/11/2026: giam 20% so voi toi da: 150 -> 120; giam tiep 20%: 120 -> 96.
+const uint8_t       LF_BACKUP_PWM    = 96;
+const uint8_t       LF_BACKUP_LEAD   = 1;       // 1 = banh PHAI lam chu (banh cham hon, do: cung PWM phai ~-30%)
+const float         LF_BACKUP_INIT   = 0.8f;    // PWM ban dau banh theo = LF_BACKUP_PWM x 0.8 (banh trai nhanh hon)
+const float         LF_BK_KPOS       = 0.05f;   // PWM / xung lech tong (P)
+const float         LF_BK_KPOS_I     = 0.5f;    // PWM / (xung lech * s) (I) -> xoa lech tong ve 0
+static_assert(LF_BACKUP_PWM <= PWM_MAX_TEST, "PWM lui vuot muc an toan");
 // Dieu khien 2 VONG theo TOC DO encoder (20/11/2026):
 //   Do thuc te (banh nhac len): PWM 80 -> ~3600-4300 xung/s, PWM 45 -> van ~2900-3400 xung/s
 //   => giam PWM gan nhu khong lam cham banh. Nen dat TOC DO muc tieu va de vong trong tu tim PWM.
@@ -154,14 +174,14 @@ const bool          LF_REAR_EYES_REVERSED = true;
 // Muon CHAM hon / NHANH hon: chi doi LF_BASE_SPEED (va LF_MIN_SPEED).
 // Chinh vong ngoai: KI = KD = 0, tang KP den khi bam duoc nhung lac -> them KD -> them KI nho.
 const unsigned long LF_PERIOD_MS     = 10;      // Chu ky dieu khien
-const float         LF_BASE_SPEED    = 1000.0f; // Toc do nen (xung/s) khi line o giua - CHAM
-const float         LF_MIN_SPEED     = 500.0f;  // Toc do nen thap nhat khi cua gat
-const float         LF_MAX_SPEED     = 1800.0f; // Tran toc do muc tieu moi banh
+const float         LF_BASE_SPEED    = 1080.0f; // (23/11: 1000 -> +20% 1200 -> -10% 1080) Toc do nen (xung/s) khi line o giua
+const float         LF_MIN_SPEED     = 540.0f;  // (600 -> -10% 540) Toc do nen thap nhat khi cua gat
+const float         LF_MAX_SPEED     = 1944.0f; // (2160 -> -10% 1944) Tran toc do muc tieu moi banh
 const float         LF_CURVE_SLOW    = 0.5f;    // 0 = khong giam toc khi cua; 0.5 = giam toi da 50 %
-const float         LF_KP            = 250.0f;  // (xung/s) / don vi vi tri
-const float         LF_KI            = 100.0f;  // (xung/s) / (don vi vi tri * s)
-const float         LF_KD            = 7.5f;    // (xung/s) / (don vi vi tri / s)
-const float         LF_I_MAX         = 400.0f;  // Gioi han khau I (xung/s, chong tich luy qua muc)
+const float         LF_KP            = 270.0f;  // (300 -> -10% 270, giu do manh be lai theo toc do) (xung/s) / don vi vi tri
+const float         LF_KI            = 108.0f;  // (120 -> -10% 108) (xung/s) / (don vi vi tri * s)
+const float         LF_KD            = 8.1f;    // (9 -> -10% 8.1) (xung/s) / (don vi vi tri / s)
+const float         LF_I_MAX         = 432.0f;  // (480 -> -10% 432) Gioi han khau I (xung/s, chong tich luy qua muc)
 // Vong trong (toc do tung banh)
 const uint8_t       LF_MAX_PWM       = 100;     // Tran PWM moi banh (<= PWM_MAX_TEST)
 const float         LF_SPD_KP        = 0.03f;   // PWM / (xung/s)
@@ -198,6 +218,33 @@ const unsigned long LF_OBST_CLEAR_MS      = 300;    // ... lien tuc 0.3 s
 const long          LF_OBST_MIN_TRAVEL    = 1500;   // Xung encoder toi thieu phai di sau khi chay tiep (CAN CHINH)
 const bool          LF_OBST_WHEN_REVERSE  = true;   // 22/11/2026: cam bien lap BEN PHAI (nhin ngang) -> dung ca khi TIEN lan LUI
 
+// ---------------- 4 cam bien sieu am (HC-SR04) ----------------
+// 25/11/2026: 1 = truoc PHAI, 2 = truoc TRAI, 3 = sau TRAI, 4 = sau PHAI.
+// Di TIEN (bam line tien / cua phai) -> kiem tra 1, 2; di LUI (lui dau luot / bam line lui) -> 3, 4.
+// Vat < SONAR_STOP_MM (SONAR_CONFIRM lan lien tiep) -> DUNG + KHOA BANH (phanh); van do tiep, het vat (moi cam bien huong do
+// > SONAR_CLEAR_MM, SONAR_CLEAR_CONFIRM lan lien tiep) -> TU DI TIEP. Nut D40 / D42 / D44 van dung duoc.
+// D2, D3 thuoc Timer3 (servo) nhung dung lam chan DIGITAL thi khong anh huong.
+const bool          SONAR_ENABLED  = true;
+const uint8_t       SONAR_TRIG[4]  = {11, 10, 8, 3};
+const uint8_t       SONAR_ECHO[4]  = {12, 9, 6, 2};
+const int           SONAR_STOP_MM  = 100;     // Duoi 10 cm -> dung + KHOA BANH (25/11: 5 cm -> 10 cm)
+const int           SONAR_MIN_MM   = 20;      // Duoi 2 cm: HC-SR04 khong do duoc -> so do KHONG HOP LE (bo qua)
+const unsigned long SONAR_MAX_US   = 2900;    // Cho echo toi da ~50 cm (xa hon -> coi nhu khong co vat)
+const unsigned long SONAR_GAP_MS   = 15;      // Cach nhau giua 2 lan phat (25/11: 25 -> 15 ms, phat hien som hon)
+const uint8_t       SONAR_CONFIRM  = 2;       // So lan do lien tiep < nguong moi dung
+const int           SONAR_CLEAR_MM = 120;     // Xa hon 12 cm (tre 2 cm so voi nguong dung) -> het vat
+const uint8_t       SONAR_CLEAR_CONFIRM = 4;  // So lan do lien tiep "het vat" moi cam bien (~0.2 s) -> di tiep
+// KHOA BANH khi gap vat (sieu am): 1) PHANH NGUOC: moi banh cap xung NGUOC chieu dang quay (do encoder) toi khi
+// |toc do| < LF_BRAKE_DONE_SPEED (toi da LF_BRAKE_MAX_MS). 2) GIU VI TRI: ghi vi tri encoder, banh bi day lech
+// > LF_HOLD_DEADBAND xung -> dong co keo ve (P), trong vung chet -> phanh noi tat.
+const uint8_t       LF_BRAKE_PWM        = 120;   // PWM phanh nguoc
+const unsigned long LF_BRAKE_MAX_MS     = 250;
+const float         LF_BRAKE_DONE_SPEED = 250.0f;// xung/s
+const long          LF_HOLD_DEADBAND    = 15;    // xung
+const float         LF_HOLD_KP          = 0.6f;  // PWM / xung lech
+const uint8_t       LF_HOLD_MIN_PWM     = 35;    // Du luc thang ma sat khi keo ve
+const uint8_t       LF_HOLD_MAX_PWM     = 90;
+
 // ---------------- Servo (D5, Timer3 phan cung) ----------------
 // Dang chay: SERVO_PULSE_RUN. Gap vat can: dung han, SERVO_PULSE_OBST. Nhan D40 / D42 / D44:
 // servo ve SERVO_PULSE_RUN dong thoi robot chay.
@@ -211,9 +258,8 @@ const unsigned long SERVO_MOVE_MS    = 700;    // Chi dung cho lenh thu J
 // thanh SAU tai EEPROM_LF_ADDR + EEPROM_LF_STRIDE.
 const int      EEPROM_LF_ADDR    = 256;
 const int      EEPROM_LF_STRIDE  = 64;
-const int      EEPROM_LF_ACTIVE_ADDR = EEPROM_LF_ADDR + 2 * EEPROM_LF_STRIDE;  // Thanh dung de chay (2 byte)
 const uint16_t EEPROM_LF_MAGIC   = 0x4C46;     // "LF"
-const uint8_t  EEPROM_LF_VERSION = 6;     // 6: TRUOC = A0..A7, SAU = A8..A15 -> hieu chuan lai ca 2
+const uint8_t  EEPROM_LF_VERSION = 7;     // 7: TRUOC = A8..A15, SAU = A0..A7 -> lay mau lai ca 2
 static_assert(LF_MAX_PWM <= PWM_MAX_TEST, "PWM bam line vuot muc an toan");
 static_assert(LF_OFF < LF_ON && LF_ON <= 1.0f && LF_OFF > 0.0f, "Hysteresis bam line sai");
 
@@ -258,9 +304,10 @@ static_assert(AUTO_RUN_MAX_MS <= RUN_LIMIT_MS, "AUTO_RUN_MAX_MS phai <= 2 s");
 
 // Kiem tra luc bien dich: nut khong trung chan nao dang dung
 constexpr bool pinFreeForButton(uint8_t p) {
-  return !(p >= A0 && p <= A15) &&              // 16 mat line (TRUOC A0..A7, SAU A8..A15)
+  return !(p >= A0 && p <= A15) &&              // 16 mat line (TRUOC A8..A15, SAU A0..A7)
          p != 20 && p != 21 &&                  // I2C cam bien khoang cach (SDA, SCL)
          p != SERVO_PIN && p != 2 && p != 3 &&  // Servo D5 (Timer3; D2, D3 cung Timer3)
+         p != 11 && p != 12 && p != 10 && p != 9 && p != 8 && p != 6 &&   // Sieu am (D2, D3 o tren)
          p != DRV_ENA1 && p != DRV_IN1 && p != DRV_IN2 && p != DRV_ENA2 && p != DRV_IN3 &&
          p != DRV_IN4 &&
          p != ENC_LEFT_C1 && p != ENC_LEFT_C2 && p != ENC_RIGHT_C1 && p != ENC_RIGHT_C2 &&
@@ -291,6 +338,7 @@ constexpr uint8_t USED_PINS[] = {
   A8, A9, A10, A11, A12, A13, A14, A15,
   20, 21,                                       // I2C cam bien khoang cach
   SERVO_PIN,
+  11, 12, 10, 9, 8, 6, 3, 2,                    // Sieu am trig / echo
   DRV_ENA1, DRV_IN1, DRV_IN2, DRV_ENA2, DRV_IN3, DRV_IN4,
   ENC_LEFT_C1, ENC_LEFT_C2, ENC_RIGHT_C1, ENC_RIGHT_C2
 };

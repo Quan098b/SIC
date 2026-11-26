@@ -9,12 +9,13 @@
 #include "LineFollow.h"
 #include "Obstacle.h"
 #include "ServoArm.h"
+#include "Sonar.h"
 
 // ============================================================================
 // Robot SIC - Arduino Mega 2560 - Serial 115200
 //
 //  Module:  config.h        - chan phan cung + hang so
-//           LineSensor      - line TRUOC A0..A7, line SAU A8..A15 (noi truc tiep)
+//           LineSensor      - line TRUOC A8..A15, line SAU A0..A7 (noi truc tiep)
 //           Encoder         - 2 encoder, polling Timer5 20 kHz (ISR duy nhat)
 //           Motor           - XY-160D, chay thu L/R/B, chan doan G/1..6
 //           SpeedControl    - tu lay mau K, chay dong bo T
@@ -23,6 +24,7 @@
 //           LineFollow      - D48 / D52 lay mau line TRUOC / SAU, D50 chay / dung bam line
 //           Obstacle        - VL53L1X / VL53L0X (I2C D20/D21): vat can < 30 cm -> dung 4 s, lenh O
 //           ServoArm        - servo D5 (Timer3): chay 840 us, vat can 2170 us, lenh J thu
+//           Sonar           - 4 sieu am (1 truoc phai, 2 truoc trai, 3 sau trai, 4 sau phai): < 5 cm -> dung, lenh U
 //
 // AN TOAN:
 //  - Moi chan dieu khien dong co = LOW khi khoi dong / reset (motorInit() chay TRUOC TIEN).
@@ -41,6 +43,7 @@ void setup() {
 
   // 2b) Line
   lineInit();
+  sonarInit();
 
   // 3) Encoder
   encoderInit();
@@ -86,7 +89,7 @@ void loop() {
       stopAll(F("nut chay"), false);
     } else {
       stopAll(F("bat dau bam line"), true);
-      lfStart();
+      lfStart(true);                           // Lui 2 s roi bam line bang thanh TRUOC
     }
   } else if (button == 3) {
     if (!lfRunning()) stopAll(F("nut di tiep"), true);   // Dang dung yen: dung moi che do khac truoc
@@ -97,6 +100,7 @@ void loop() {
     lfGo(bar);
   }
   obstUpdate(now);
+  sonarUpdate(now, lfSonarMask());
   lfUpdate(now);
   learnUpdate(now, speedControlActive() || motorRunActive() || lfBusy());
 }

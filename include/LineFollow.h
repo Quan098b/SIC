@@ -1,5 +1,5 @@
 #pragma once
-// Bam line bang thanh line TRUOC (8 mat noi truc tiep A0..A7; thanh SAU A8..A15 chi lay mau / xem, LINE_PINS trong config.h).
+// Bam line bang thanh line TRUOC (8 mat noi truc tiep A8..A15; thanh SAU A0..A7 chi lay mau / xem, LINE_PINS trong config.h).
 //  - Hieu chuan 2 buoc (nut D36): lan 1 tren VACH DEN, lan 2 (trong LF_CAL_WAIT_MS) tren NEN TRANG.
 //    Moi buoc lay trung binh + lech chuan, luu EEPROM ngay. Mat hong / nhieu bi loai rieng.
 //  - Chay (nut D37 hoac lenh F): bo PD theo vi tri line, 2 banh tien voi PWM rieng.
@@ -12,12 +12,13 @@ void lfLoadSaved();                                // Sau Serial.begin(): nap hi
 // bar: 0 = thanh TRUOC (nut D48), 1 = thanh SAU (nut D52)
 bool lfCalNextIsWhite(uint8_t bar);                // Lan nhan nay la buoc TRANG? (goi TRUOC stopAll)
 void lfCalibrateStart(uint8_t bar, bool whiteStep); // Nguoi goi phai stopAll() truoc
-void lfStart();                                    // Nut D37 / lenh F. Nguoi goi phai stopAll() truoc
+void lfStart(bool backupFirst);                  // true (D50 / F / D40 khi dung yen): lui toi khi thanh TRUOC thay line (<= LF_BACKUP_MAX_MS) roi bam line
 bool lfRunning();
 bool lfBusy();                                     // Dang hieu chuan hoac dang chay
 void lfStop(const __FlashStringHelper *reason);    // Goi tu stopAll()
 void lfUpdate(unsigned long now);                  // Goi moi vong loop()
 void lfPrintStatus();                              // In trong lenh M
-bool lfAtObstacle();                               // Dang DUNG HAN truoc vat can?
+bool lfAtObstacle();                               // Dang DUNG HAN (vat can laser / sieu am)?
+uint8_t lfSonarMask();                             // Cam bien sieu am can do theo huong dang chay
 void lfContinue();                                 // Nut D40: di tiep (servo ve 840 cung luc) / bat dau chay
 bool lfGo(uint8_t bar);                            // Nut D42 (bar 1, LUI) / D44 (bar 0, TIEN): o moi truong hop

@@ -1,6 +1,6 @@
 #pragma once
-// Cam bien line noi TRUC TIEP (khong mux): thanh TRUOC S1..S8 = A0..A7 (LINE_PINS),
-// thanh SAU S1..S8 = A8..A15 (REAR_LINE_PINS) trong config.h.
+// Cam bien line noi TRUC TIEP (khong mux): thanh TRUOC S1..S8 = A8..A15 (LINE_PINS),
+// thanh SAU S1..S8 = A0..A7 (REAR_LINE_PINS) trong config.h.
 #include <Arduino.h>
 
 void lineInit();                     // Cau hinh S0..S3 / SIG, chon kenh 0, xoa MIN/MAX

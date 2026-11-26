@@ -283,7 +283,7 @@ void learnStart(bool front) {
   Serial.print(LEARN_MS);
   Serial.print(F(" ms (nut D"));
   Serial.print(front ? BUTTON_LEARN : BUTTON_RUN);
-  Serial.print(front ? F(", A0..A7)") : F(", A8..A15)"));
+  Serial.print(front ? F(", A8..A15)") : F(", A0..A7)"));
   Serial.println(F(" - dong co da dung, giu robot dung yen"));
 }
 

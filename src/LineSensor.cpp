@@ -3,7 +3,7 @@
 
 // ============================================================================
 // CAM BIEN LINE - 2 thanh x 8 mat noi TRUC TIEP (khong qua mux)
-//   Thanh TRUOC: S1..S8 = A0..A7  |   Thanh SAU: S1..S8 = A8..A15
+//   Thanh TRUOC: S1..S8 = A8..A15 |   Thanh SAU: S1..S8 = A0..A7
 // Mang noi bo 16 phan tu: 0..7 = TRUOC, 8..15 = SAU.
 // ============================================================================
 const uint8_t NUM_EYES = 2 * EYES_PER_LINE;
@@ -66,10 +66,10 @@ static void printEightRow(const int *arr, uint8_t first) {
 
 static void printReport() {
   Serial.println(F("========== LINE SENSOR =========="));
-  Serial.println(F("LINE TRUOC (S1..S8 = A0..A7):"));
+  Serial.println(F("LINE TRUOC (S1..S8 = A8..A15):"));
   printEightRow(values, 0);
   if (REAR_LINE_ENABLED) {
-    Serial.println(F("LINE SAU (S1..S8 = A8..A15):"));
+    Serial.println(F("LINE SAU (S1..S8 = A0..A7):"));
     printEightRow(values, EYES_PER_LINE);
   }
   if (showRange) {

@@ -8,6 +8,7 @@
 #include "LineFollow.h"
 #include "Obstacle.h"
 #include "ServoArm.h"
+#include "Sonar.h"
 
 // ============================================================================
 // Lenh Serial (go ky tu roi nhan Enter; khong phan biet hoa/thuong):
@@ -128,6 +129,7 @@ void printHelp() {
   Serial.println(F("  A = ARM (chay thu khi MATCH) | N = DISARM / xoa FAULT | M = trang thai mau"));
   Serial.println(F("  C = xoa mau line da luu (RAM + EEPROM)"));
   Serial.println(F("  E = xem encoder | Z = xoa encoder ve 0 | O = xem cam bien khoang cach | J = thu servo D5"));
+  Serial.println(F("  U         = do 4 cam bien sieu am (1 truoc phai, 2 truoc trai, 3 sau trai, 4 sau phai)"));
   Serial.println(F("  P = bat/tat in line | D = bang MIN/MAX/DELTA line | X = xoa MIN/MAX line"));
   Serial.println(F("  H = huong dan"));
   Serial.print(F("PWM hien tai: "));
@@ -187,11 +189,12 @@ static void handleCommand(const char *cmd) {
         stopAll(F("lenh F"), false);
       } else {
         stopAll(F("bat dau bam line"), true);
-        lfStart();
+        lfStart(true);
       }
       break;
     case 'E': printEncoders(); break;
     case 'O': obstPrint(); break;
+    case 'U': sonarPrint(); break;
     case 'J':
       stopAll(F("thu servo"), true);
       servoTest();

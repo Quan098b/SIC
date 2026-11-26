@@ -286,6 +286,40 @@ static void setDirectionsBack() {
   digitalWrite(MOTOR_R_INB, MOTOR_R_REVERSE ? LOW : HIGH);
 }
 
+// 1 banh: v > 0 TIEN, v < 0 LUI (|v| = PWM, kep PWM_MAX_TEST), v == 0 -> PHANH (INA = INB = HIGH, EN = 255:
+// driver noi tat 2 dau dong co). Bo qua ben co chan bi khoa bao ve.
+static void setWheelSigned(bool left, int16_t v) {
+  if (sideFault(left)) return;
+  uint8_t ina = left ? MOTOR_L_INA : MOTOR_R_INA;
+  uint8_t inb = left ? MOTOR_L_INB : MOTOR_R_INB;
+  uint8_t en  = left ? MOTOR_L_EN  : MOTOR_R_EN;
+  bool rev = left ? MOTOR_L_REVERSE : MOTOR_R_REVERSE;
+  if (v == 0) {
+    digitalWrite(ina, HIGH);
+    digitalWrite(inb, HIGH);
+    analogWrite(en, 255);
+    return;
+  }
+  bool fwd = v > 0;
+  uint16_t p = fwd ? v : -v;
+  if (p > PWM_MAX_TEST) p = PWM_MAX_TEST;
+  bool aHigh = (fwd != rev);                          // Giong setDirections(): TIEN -> INA = !REVERSE
+  digitalWrite(ina, aHigh ? HIGH : LOW);
+  digitalWrite(inb, aHigh ? LOW : HIGH);
+  analogWrite(en, (uint8_t)p);
+}
+
+void motorDriveSigned(int16_t left, int16_t right) {
+  setWheelSigned(true, left);
+  setWheelSigned(false, right);
+  autoDrive = true;
+}
+
+// KHOA BANH thu dong (phanh noi tat) ca 2 banh
+void motorBrake() {
+  motorDriveSigned(0, 0);
+}
+
 bool motorDriveLR(uint8_t pwmLeft, uint8_t pwmRight) {
   return motorDriveLRDir(pwmLeft, pwmRight, true);
 }
