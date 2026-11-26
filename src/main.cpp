@@ -89,7 +89,7 @@ void loop() {
       stopAll(F("nut chay"), false);
     } else {
       stopAll(F("bat dau bam line"), true);
-      lfStart(true);                           // Lui 2 s roi bam line bang thanh TRUOC
+      lfStart(true);                           // Lui (encoder) -> nua phai thay line -> xoay phai -> PID
     }
   } else if (button == 3) {
     if (!lfRunning()) stopAll(F("nut di tiep"), true);   // Dang dung yen: dung moi che do khac truoc

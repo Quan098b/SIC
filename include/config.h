@@ -146,11 +146,29 @@ const bool          LF_REAR_EYES_REVERSED = true;   // 25/11: doi sau <-> truoc,
 // (LF_CONFIRM chu ky lien tiep) roi bam line ngay. Lui qua LF_BACKUP_MAX_MS ma chua thay -> DUNG HAN.
 // (truoc: lui co dinh LF_BACKUP_MS, roi bam line bang thanh
 // TRUOC (tien). Lay mau D48 (TRUOC) / D52 (SAU) giu nguyen, KHONG con quyet dinh huong chay.
-const unsigned long LF_BACKUP_MAX_MS = 2300;    // Lui toi da 2.3 s; qua ma chua thay line -> dung han
-const unsigned long LF_BACKUP_IGNORE_MS = 1000; // 1 s dau BO QUA line (mau o xuat phat giong den)
-// Sau khi lui thay line: CUA PHAI (banh TRAI tien, banh PHAI dung) cho toi khi 1 trong 4 MAT GIUA (S3..S6)
-// thay line (LF_CONFIRM chu ky) -> bam line PID. Qua LF_TURN_MAX_MS chua thay -> dung han.
-const float         LF_TURN_SPEED   = 700.0f;   // Toc do banh TRAI khi cua phai (xung/s, vong toc do encoder)
+// 26/11/2026: do QUANG LUI bang ENCODER (trung binh |xung| 2 banh), KHONG theo thoi gian:
+//   0 .. LF_BK_IGNORE_COUNTS        : lui NHANH (LF_BACKUP_PWM), BO QUA line (o xuat phat)
+//   LF_BK_SLOW_COUNTS ..             : lui CHAM (LF_BACKUP_SLOW_PWM) de dung sat vach, it troi
+//   chi nhan line o NUA PHAI thanh TRUOC (than xe) -> PHANH -> xoay phai tai cho.
+//   qua LF_BK_MAX_COUNTS (hoac LF_BACKUP_MAX_MS) ma chua thay -> dung han.
+// CAC MOC XUNG CAN DO TREN SAN bang lenh I (lui cham, in so xung + mat thay den).
+const long          LF_BK_IGNORE_COUNTS = 3000;   // Do 26/11 (lenh I): ra khoi o tim ~1350 xung
+const long          LF_BK_SLOW_COUNTS   = 4000;   // Do 26/11: nua PHAI cham vach ~5000 xung -> cham truoc 1000
+const long          LF_BK_MAX_COUNTS    = 6500;   // Vach ~5000 + du 1500
+const uint8_t       LF_BACKUP_SLOW_PWM  = 60;
+const unsigned long LF_BACKUP_MAX_MS    = 6000;   // An toan theo thoi gian
+const unsigned long LF_MEASURE_MAX_MS   = 10000;  // Lenh I: lui cham toi da 10 s
+// Sau khi lui thay line: XOAY PHAI TAI CHO (banh TRAI tien, banh PHAI lui, dong bo quang duong) cho toi khi
+// 1 trong 4 MAT GIUA (S3..S6) thay line (LF_CONFIRM chu ky) -> bam line PID. Qua LF_TURN_MAX_MS -> dung han.
+const uint8_t       LF_PIVOT_PWM    = 70;       // PWM banh chu (banh PHAI, lui) khi xoay
+// TIM LAI LINE khi dang bam ma mat line (thay cho "dung cho line"):
+//   line mat o ben nao -> XOAY TAI CHO ve ben do (LF_PIVOT_PWM) toi da LF_SEARCH_MS;
+//   mat luc line o GIUA (|vi tri| < LF_SEARCH_CENTER) -> di thang cham LF_SEARCH_STRAIGHT_MS truoc (vach dut),
+//   roi xoay PHAI. Chua thay -> quet nguoc ben kia toi da 2 x LF_SEARCH_MS -> van khong thay moi dung han.
+const unsigned long LF_SEARCH_MS          = 1500;
+const unsigned long LF_SEARCH_STRAIGHT_MS = 300;
+const float         LF_SEARCH_CENTER      = 0.5f;
+const uint8_t       LF_SEARCH_STRAIGHT_PWM = 60;
 const unsigned long LF_TURN_MAX_MS  = 3000;
 const uint8_t       LF_MID_FIRST    = 2;        // Mat giua: S3 (chi so 2) ..
 const uint8_t       LF_MID_LAST     = 5;        //           .. S6 (chi so 5)

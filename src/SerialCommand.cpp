@@ -130,6 +130,7 @@ void printHelp() {
   Serial.println(F("  C = xoa mau line da luu (RAM + EEPROM)"));
   Serial.println(F("  E = xem encoder | Z = xoa encoder ve 0 | O = xem cam bien khoang cach | J = thu servo D5"));
   Serial.println(F("  U         = do 4 cam bien sieu am (1 truoc phai, 2 truoc trai, 3 sau trai, 4 sau phai)"));
+  Serial.println(F("  I         = DO QUANG LUI: lui cham, in so xung + mat thay den (dat moc LF_BK_*); S de dung"));
   Serial.println(F("  P = bat/tat in line | D = bang MIN/MAX/DELTA line | X = xoa MIN/MAX line"));
   Serial.println(F("  H = huong dan"));
   Serial.print(F("PWM hien tai: "));
@@ -195,6 +196,10 @@ static void handleCommand(const char *cmd) {
     case 'E': printEncoders(); break;
     case 'O': obstPrint(); break;
     case 'U': sonarPrint(); break;
+    case 'I':
+      stopAll(F("do quang lui"), true);
+      lfMeasureBackup();
+      break;
     case 'J':
       stopAll(F("thu servo"), true);
       servoTest();

@@ -20,5 +20,6 @@ void lfUpdate(unsigned long now);                  // Goi moi vong loop()
 void lfPrintStatus();                              // In trong lenh M
 bool lfAtObstacle();                               // Dang DUNG HAN (vat can laser / sieu am)?
 uint8_t lfSonarMask();                             // Cam bien sieu am can do theo huong dang chay
+void lfMeasureBackup();                            // Lenh I: lui cham, in so xung + mat thay den (do moc tren san)
 void lfContinue();                                 // Nut D40: di tiep (servo ve 840 cung luc) / bat dau chay
 bool lfGo(uint8_t bar);                            // Nut D42 (bar 1, LUI) / D44 (bar 0, TIEN): o moi truong hop
