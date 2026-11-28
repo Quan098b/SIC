@@ -10,6 +10,7 @@
 #include "Obstacle.h"
 #include "ServoArm.h"
 #include "Sonar.h"
+#include "R1Link.h"
 
 // ============================================================================
 // Robot SIC - Arduino Mega 2560 - Serial 115200
@@ -24,7 +25,7 @@
 //           LineFollow      - D48 / D52 lay mau line TRUOC / SAU, D50 chay / dung bam line
 //           Obstacle        - VL53L1X / VL53L0X (I2C D20/D21): vat can < 30 cm -> dung 4 s, lenh O
 //           ServoArm        - servo D5 (Timer3): chay 840 us, vat can 2170 us, lenh J thu
-//           Sonar           - 4 sieu am (1 truoc phai, 2 truoc trai, 3 sau trai, 4 sau phai): < 5 cm -> dung, lenh U
+//           Sonar           - 4 sieu am (1 truoc phai, 2 truoc trai, 3 sau trai, 4 sau phai): < 30 cm -> dung + khoa banh, lenh U
 //
 // AN TOAN:
 //  - Moi chan dieu khien dong co = LOW khi khoi dong / reset (motorInit() chay TRUOC TIEN).
@@ -44,6 +45,7 @@ void setup() {
   // 2b) Line
   lineInit();
   sonarInit();
+  r1Init();
 
   // 3) Encoder
   encoderInit();
@@ -77,7 +79,7 @@ void loop() {
   encoderWatchUpdate(now);
   lineUpdate(now);
 
-  // Nut: 0 = D48 lay mau TRUOC, 1 = D50 chay/dung, 2 = D52 lay mau SAU, 3 = D40 di tiep, 4 = D42 lui, 5 = D44 tien
+  // Nut: 0 = D48 lay mau TRUOC, 1 = D50 chay/dung, 2 = D52 lay mau SAU (D40/D42/D44 = tin hieu R1)
   int8_t button = learnPollButtons(now);
   if (button == 0 || button == 2) {
     uint8_t bar = (button == 0) ? 0 : 1;    // 0 = TRUOC, 1 = SAU
@@ -91,16 +93,10 @@ void loop() {
       stopAll(F("bat dau bam line"), true);
       lfStart(true);                           // Lui (encoder) -> nua phai thay line -> xoay phai -> PID
     }
-  } else if (button == 3) {
-    if (!lfRunning()) stopAll(F("nut di tiep"), true);   // Dang dung yen: dung moi che do khac truoc
-    lfContinue();
-  } else if (button == 4 || button == 5) {
-    uint8_t bar = (button == 4) ? 1 : 0;                  // D42 = thanh SAU (lui), D44 = thanh TRUOC (tien)
-    if (!lfRunning()) stopAll(bar ? F("nut lui") : F("nut tien"), true);
-    lfGo(bar);
   }
   obstUpdate(now);
   sonarUpdate(now, lfSonarMask());
+  r1Update(now);
   lfUpdate(now);
   learnUpdate(now, speedControlActive() || motorRunActive() || lfBusy());
 }

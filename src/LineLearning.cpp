@@ -129,17 +129,14 @@ struct Button {
   bool lastRaw;
   unsigned long lastChange;
 };
-const uint8_t NUM_BUTTONS = 6;
+const uint8_t NUM_BUTTONS = 3;               // D40/D42/D44 la chan tin hieu R1, khong con la nut
 static Button buttons[NUM_BUTTONS] = {
   {BUTTON_LEARN,      true, true, 0},   // 0: lay mau den / trang line TRUOC
   {BUTTON_RUN,        true, true, 0},   // 1: chay / dung bam line
   {BUTTON_LEARN_REAR, true, true, 0},   // 2: lay mau den / trang line SAU
-  {BUTTON_CONTINUE,   true, true, 0},   // 3: di tiep
-  {BUTTON_GO_BACK,    true, true, 0},   // 4: lui (thanh SAU)
-  {BUTTON_GO_FWD,     true, true, 0},   // 5: tien (thanh TRUOC)
 };
 static const char *const BUTTON_NAMES[NUM_BUTTONS] = {
-  "lay mau line TRUOC", "chay/dung bam line", "lay mau line SAU", "di tiep", "di LUI", "di TIEN"
+  "lay mau line TRUOC", "chay/dung bam line", "lay mau line SAU"
 };
 
 // Tich luy khi hoc mau (lay chenh lech so voi mau dau de tong binh phuong nho, chinh xac)

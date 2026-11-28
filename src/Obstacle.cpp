@@ -30,7 +30,7 @@ void obstInit() {
   l1x.setTimeout(100);
   if (l1x.init()) {
     l1x.setDistanceMode(VL53L1X::Short);          // Tam ngan (toi ~1.3 m), it nhieu anh sang
-    l1x.setMeasurementTimingBudget(33000);
+    l1x.setMeasurementTimingBudget(OBST_BUDGET_US);
     l1x.startContinuous(OBST_PERIOD_MS);
     chip = CHIP_L1X;
     Serial.println(F("VL53L1X OK"));
@@ -38,6 +38,7 @@ void obstInit() {
   }
   l0x.setTimeout(100);
   if (l0x.init()) {
+    l0x.setMeasurementTimingBudget(OBST_BUDGET_US);
     l0x.startContinuous(OBST_PERIOD_MS);
     chip = CHIP_L0X;
     Serial.println(F("VL53L0X OK"));

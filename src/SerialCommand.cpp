@@ -9,6 +9,7 @@
 #include "Obstacle.h"
 #include "ServoArm.h"
 #include "Sonar.h"
+#include "R1Link.h"
 
 // ============================================================================
 // Lenh Serial (go ky tu roi nhan Enter; khong phan biet hoa/thuong):
@@ -115,13 +116,7 @@ void printHelp() {
     Serial.print(F(" = lay mau line SAU (moi thanh: lan 1 tren DEN, lan 2 tren TRANG) | Nut D"));
     Serial.print(BUTTON_RUN);
     Serial.println(F(" = chay / dung bam line"));
-    Serial.print(F("  Nut D"));
-    Serial.print(BUTTON_CONTINUE);
-    Serial.print(F(" = di tiep | Nut D"));
-    Serial.print(BUTTON_GO_BACK);
-    Serial.print(F(" = bam line LUI (thanh SAU) | Nut D"));
-    Serial.print(BUTTON_GO_FWD);
-    Serial.println(F(" = bam line TIEN (thanh TRUOC) - moi truong hop; gap vat can < 30 cm -> DUNG HAN"));
+    Serial.println(F("  D40/D42/D44 = tin hieu tu R1 (GPIO4/5/6): R1 tha WIP -> doi 2 s -> sang tram tiep (lenh Y xem)"));
   } else {
     Serial.println(F("  Nut: CHUA NOI (tat)"));
   }
@@ -130,7 +125,9 @@ void printHelp() {
   Serial.println(F("  C = xoa mau line da luu (RAM + EEPROM)"));
   Serial.println(F("  E = xem encoder | Z = xoa encoder ve 0 | O = xem cam bien khoang cach | J = thu servo D5"));
   Serial.println(F("  U         = do 4 cam bien sieu am (1 truoc phai, 2 truoc trai, 3 sau trai, 4 sau phai)"));
+  Serial.println(F("  Y         = xem tin tu R1 (D40/D42/D44 <- ESP32-S3 GPIO4/5/6): co tin / cam WIP / so lan dat"));
   Serial.println(F("  I         = DO QUANG LUI: lui cham, in so xung + mat thay den (dat moc LF_BK_*); S de dung"));
+  Serial.println(F("  KP28 / KI4 / KD4.5 = chinh PID | V180 = PWM nen | KC0.7 = giam toc khi cua | KP = xem (chi RAM)"));
   Serial.println(F("  P = bat/tat in line | D = bang MIN/MAX/DELTA line | X = xoa MIN/MAX line"));
   Serial.println(F("  H = huong dan"));
   Serial.print(F("PWM hien tai: "));
@@ -140,6 +137,16 @@ void printHelp() {
 }
 
 static void handleCommand(const char *cmd) {
+  // Lenh chinh PID luc chay: KP<so> KI<so> KD<so> V<pwm>; "KP" / "KI" / "KD" khong so -> in gia tri
+  if (cmd[0] == 'K' && (cmd[1] == 'P' || cmd[1] == 'I' || cmd[1] == 'D' || cmd[1] == 'C')) {
+    if (cmd[2] == '\0') lfPrintTune();
+    else lfTune(cmd[1], atof(cmd + 2));
+    return;
+  }
+  if (cmd[0] == 'V' && cmd[1] != '\0') {
+    lfTune('V', atof(cmd + 1));
+    return;
+  }
   if (cmd[1] != '\0') {
     Serial.print(F(">> Lenh khong hop le: "));
     Serial.print(cmd);
@@ -196,6 +203,7 @@ static void handleCommand(const char *cmd) {
     case 'E': printEncoders(); break;
     case 'O': obstPrint(); break;
     case 'U': sonarPrint(); break;
+    case 'Y': r1Print(); break;
     case 'I':
       stopAll(F("do quang lui"), true);
       lfMeasureBackup();

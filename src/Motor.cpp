@@ -286,7 +286,7 @@ static void setDirectionsBack() {
   digitalWrite(MOTOR_R_INB, MOTOR_R_REVERSE ? LOW : HIGH);
 }
 
-// 1 banh: v > 0 TIEN, v < 0 LUI (|v| = PWM, kep PWM_MAX_TEST), v == 0 -> PHANH (INA = INB = HIGH, EN = 255:
+// 1 banh: v > 0 TIEN, v < 0 LUI (|v| = PWM, kep PWM_MAX_DRIVE), v == 0 -> PHANH (INA = INB = HIGH, EN = 255:
 // driver noi tat 2 dau dong co). Bo qua ben co chan bi khoa bao ve.
 static void setWheelSigned(bool left, int16_t v) {
   if (sideFault(left)) return;
@@ -302,7 +302,7 @@ static void setWheelSigned(bool left, int16_t v) {
   }
   bool fwd = v > 0;
   uint16_t p = fwd ? v : -v;
-  if (p > PWM_MAX_TEST) p = PWM_MAX_TEST;
+  if (p > PWM_MAX_DRIVE) p = PWM_MAX_DRIVE;            // Phanh nguoc can toi 200; nguoi goi tu kep
   bool aHigh = (fwd != rev);                          // Giong setDirections(): TIEN -> INA = !REVERSE
   digitalWrite(ina, aHigh ? HIGH : LOW);
   digitalWrite(inb, aHigh ? LOW : HIGH);
@@ -326,8 +326,7 @@ bool motorDriveLR(uint8_t pwmLeft, uint8_t pwmRight) {
 
 bool motorDriveLRDir(uint8_t pwmLeft, uint8_t pwmRight, bool forward) {
   if (sideFault(true) || sideFault(false)) return false;
-  if (pwmLeft > PWM_MAX_TEST)  pwmLeft = PWM_MAX_TEST;
-  if (pwmRight > PWM_MAX_TEST) pwmRight = PWM_MAX_TEST;
+  // Tran PWM_MAX_DRIVE = 255 (bam line theo PWM): uint8_t khong vuot duoc -> khong can kep. Nguoi goi tu kep.
   if (forward) setDirections(true, true);
   else         setDirectionsBack();
   analogWrite(MOTOR_L_EN, pwmLeft);
