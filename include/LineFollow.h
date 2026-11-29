@@ -23,5 +23,6 @@ uint8_t lfSonarMask();                             // Cam bien sieu am can do th
 void lfMeasureBackup();                            // Lenh I: lui cham, in so xung + mat thay den (do moc tren san)
 void lfTune(char what, float v);                   // 'P'/'I'/'D' (PID), 'V' (PWM nen), 'C' (giam toc khi cua)
 void lfPrintTune();                                // In he so PID + PWM nen hien tai
+void lfAnnoyReturn();                              // Lenh Q: gia lap R1 gap WIP -> thoi quay nhieu, tien ve
 void lfContinue();                                 // Nut D40: di tiep (servo ve 840 cung luc) / bat dau chay
 bool lfGo(uint8_t bar);                            // Nut D42 (bar 1, LUI) / D44 (bar 0, TIEN): o moi truong hop
