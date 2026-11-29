@@ -18,6 +18,31 @@ static uint8_t nearCnt = 0;             // So lan do lien tiep < nguong
 static uint16_t badCnt = 0;             // So lan do loi / ngoai tam (de chan doan)
 static uint16_t rawMm = 0;              // So do tho gan nhat (ke ca khong hop le)
 static uint8_t  rawStatus = 255;        // VL53L1X range_status (0 = hop le) / VL53L0X: 0 = OK, 1 = loi
+// 29/11: dong co / phanh 255 gay nhieu -> I2C treo, thu vien tu go nhung cam bien NGUNG DO -> xe chay qua tru.
+// Khong co so do moi qua OBST_STALL_MS -> khoi dong lai cam bien (toi da 1 lan / OBST_REINIT_GAP_MS).
+static const unsigned long OBST_STALL_MS = 150;
+static const unsigned long OBST_REINIT_GAP_MS = 300;
+static unsigned long lastDataMs = 0;    // Lan cuoi co so do moi (hop le hay khong)
+static unsigned long lastReinitMs = 0;
+static uint16_t reinitCnt = 0, i2cTimeoutCnt = 0;
+static bool lastNearLogged = false;
+
+static bool startChip() {
+  if (chip == CHIP_L1X) {
+    if (!l1x.init()) return false;
+    l1x.setDistanceMode(VL53L1X::Short);
+    l1x.setMeasurementTimingBudget(OBST_BUDGET_US);
+    l1x.startContinuous(OBST_PERIOD_MS);
+    return true;
+  }
+  if (chip == CHIP_L0X) {
+    if (!l0x.init()) return false;
+    l0x.setMeasurementTimingBudget(OBST_BUDGET_US);
+    l0x.startContinuous(OBST_PERIOD_MS);
+    return true;
+  }
+  return false;
+}
 
 void obstInit() {
   Wire.begin();
@@ -33,6 +58,7 @@ void obstInit() {
     l1x.setMeasurementTimingBudget(OBST_BUDGET_US);
     l1x.startContinuous(OBST_PERIOD_MS);
     chip = CHIP_L1X;
+    lastDataMs = millis();
     Serial.println(F("VL53L1X OK"));
     return;
   }
@@ -41,6 +67,7 @@ void obstInit() {
     l0x.setMeasurementTimingBudget(OBST_BUDGET_US);
     l0x.startContinuous(OBST_PERIOD_MS);
     chip = CHIP_L0X;
+    lastDataMs = millis();
     Serial.println(F("VL53L0X OK"));
     return;
   }
@@ -62,9 +89,31 @@ static void acceptReading(int mm, bool valid, unsigned long now) {
   }
 }
 
+// Laser ngung tra so do -> khoi dong lai
+static void watchdog(unsigned long now) {
+  if (Wire.getWireTimeoutFlag()) {
+    Wire.clearWireTimeoutFlag();
+    if (i2cTimeoutCnt < 65535) i2cTimeoutCnt++;
+  }
+  if (now - lastDataMs < OBST_STALL_MS || now - lastReinitMs < OBST_REINIT_GAP_MS) return;
+  lastReinitMs = now;
+  bool ok = startChip();
+  if (reinitCnt < 65535) reinitCnt++;
+  nearCnt = 0;
+  lastDataMs = now;                       // Cho 1 chu ky moi xet lai
+  Serial.print(F("[KC] !!! Laser NGUNG DO > "));
+  Serial.print(OBST_STALL_MS);
+  Serial.print(F(" ms (nhieu I2C?) -> KHOI DONG LAI lan "));
+  Serial.print(reinitCnt);
+  Serial.println(ok ? F(": OK") : F(": THAT BAI"));
+}
+
 void obstUpdate(unsigned long now) {
+  if (chip == CHIP_NONE) return;
+  watchdog(now);
   if (chip == CHIP_L1X) {
     if (!l1x.dataReady()) return;
+    lastDataMs = now;
     uint16_t mm = l1x.read(false);
     rawMm = mm;
     rawStatus = (uint8_t)l1x.ranging_data.range_status;
@@ -72,6 +121,7 @@ void obstUpdate(unsigned long now) {
     acceptReading(mm, ok, now);
   } else if (chip == CHIP_L0X) {
     if ((l0x.readReg(0x13) & 0x07) == 0) return;     // RESULT_INTERRUPT_STATUS: chua co so do moi
+    lastDataMs = now;
     uint16_t mm = l0x.readRangeContinuousMillimeters();
     rawMm = mm;
     rawStatus = (!l0x.timeoutOccurred() && mm < 8190) ? 0 : 1;
@@ -85,7 +135,14 @@ int obstDistanceMm() {
   return lastMm;
 }
 
-bool obstNear() { return chip != CHIP_NONE && nearCnt >= OBST_CONFIRM; }
+bool obstNear() {
+  bool n = chip != CHIP_NONE && nearCnt >= OBST_CONFIRM;
+  if (n != lastNearLogged) {
+    lastNearLogged = n;
+    if (n) { Serial.print(F("[KC] thay vat ")); Serial.print(lastMm); Serial.println(F(" mm")); }
+  }
+  return n;
+}
 
 void obstPrint() {
   Serial.print(F("[KC] "));
@@ -112,5 +169,11 @@ void obstPrint() {
     Serial.print(')');
   }
   Serial.print(F(" | lan do loi/ngoai tam: "));
-  Serial.println(badCnt);
+  Serial.print(badCnt);
+  Serial.print(F(" | so do moi cach "));
+  Serial.print(millis() - lastDataMs);
+  Serial.print(F(" ms | khoi dong lai: "));
+  Serial.print(reinitCnt);
+  Serial.print(F(" | I2C timeout: "));
+  Serial.println(i2cTimeoutCnt);
 }

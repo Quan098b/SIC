@@ -10,6 +10,7 @@
 #include "ServoArm.h"
 #include "Sonar.h"
 #include "R1Link.h"
+#include "Diag.h"
 
 // ============================================================================
 // Lenh Serial (go ky tu roi nhan Enter; khong phan biet hoa/thuong):
@@ -126,8 +127,9 @@ void printHelp() {
   Serial.println(F("  E = xem encoder | Z = xoa encoder ve 0 | O = xem cam bien khoang cach | J = thu servo D5"));
   Serial.println(F("  U         = do 4 cam bien sieu am (1 truoc phai, 2 truoc trai, 3 sau trai, 4 sau phai)"));
   Serial.println(F("  Y         = xem tin tu R1 (D40/D42/D44 <- ESP32-S3 GPIO4/5/6): co tin / cam WIP / so lan dat"));
+  Serial.println(F("  Q         = quay nhieu: gia lap R1 gap WIP -> thoi chan doi thu, TIEN ve lam nhiem vu"));
   Serial.println(F("  I         = DO QUANG LUI: lui cham, in so xung + mat thay den (dat moc LF_BK_*); S de dung"));
-  Serial.println(F("  KP28 / KI4 / KD4.5 = chinh PID | V180 = PWM nen | KC0.7 = giam toc khi cua | KP = xem (chi RAM)"));
+  Serial.println(F("  KP28 / KI4 / KD4.5 = chinh PID | V180 = PWM nen | KC0.7 = giam toc khi cua | KF0.05 = bu vong tron (am = nguoc) | KR = dao PID thanh SAU | KO150 / KB150 = lech cho dung tru khi TIEN / LUI (xung, am = dung som hon) | KP = xem (chi RAM)"));
   Serial.println(F("  P = bat/tat in line | D = bang MIN/MAX/DELTA line | X = xoa MIN/MAX line"));
   Serial.println(F("  H = huong dan"));
   Serial.print(F("PWM hien tai: "));
@@ -138,7 +140,11 @@ void printHelp() {
 
 static void handleCommand(const char *cmd) {
   // Lenh chinh PID luc chay: KP<so> KI<so> KD<so> V<pwm>; "KP" / "KI" / "KD" khong so -> in gia tri
-  if (cmd[0] == 'K' && (cmd[1] == 'P' || cmd[1] == 'I' || cmd[1] == 'D' || cmd[1] == 'C')) {
+  if (cmd[0] == 'K' && cmd[1] == 'R' && cmd[2] == '\0') {   // KR: dao chieu PID thanh SAU
+    lfTune('R', 0);
+    return;
+  }
+  if (cmd[0] == 'K' && (cmd[1] == 'P' || cmd[1] == 'I' || cmd[1] == 'D' || cmd[1] == 'C' || cmd[1] == 'F' || cmd[1] == 'O' || cmd[1] == 'B')) {
     if (cmd[2] == '\0') lfPrintTune();
     else lfTune(cmd[1], atof(cmd + 2));
     return;
@@ -191,7 +197,7 @@ static void handleCommand(const char *cmd) {
       stopAll(F("xoa mau"), true);
       learnClearSaved();
       break;
-    case 'M': learnPrintStatus(); lfPrintStatus(); break;
+    case 'M': learnPrintStatus(); lfPrintStatus(); diagPrint(); break;
     case 'F':                                   // Giong nut D37: chay / dung bam line
       if (lfRunning()) {
         stopAll(F("lenh F"), false);
@@ -204,6 +210,7 @@ static void handleCommand(const char *cmd) {
     case 'O': obstPrint(); break;
     case 'U': sonarPrint(); break;
     case 'Y': r1Print(); break;
+    case 'Q': lfAnnoyReturn(); break;
     case 'I':
       stopAll(F("do quang lui"), true);
       lfMeasureBackup();

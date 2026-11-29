@@ -14,5 +14,6 @@ int  sonarMm(uint8_t i);                 // Lan do gan nhat (mm), -1 = khong co 
 int8_t sonarNear(uint8_t mask);          // Cam bien dau tien trong mask thay vat < SONAR_STOP_MM (da xac nhan), -1 neu khong
 bool sonarClear(uint8_t mask);           // Moi cam bien trong mask da "het vat" (da xac nhan)?
 void sonarReset();                       // Xoa bo dem xac nhan (khi doi huong / chay lai)
+void sonarSetStop(int stopMm, int clearMm); // Doi nguong dung / het vat luc chay (doi -> xoa bo dem)
 const __FlashStringHelper *sonarName(uint8_t i);
 void sonarPrint();                       // Lenh U: do ngay ca 4 cam bien

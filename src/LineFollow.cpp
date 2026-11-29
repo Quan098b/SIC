@@ -106,10 +106,27 @@ static unsigned long lockT0 = 0, lockVMs = 0;
 static long lockPrev[2] = {0, 0}, lockPos[2] = {0, 0}, lockHitPos[2] = {0, 0};
 static float lockV[2] = {0, 0};        // Toc do CO DAU (+ tien) tung banh, xung/s
 static unsigned long lockSettleMs = 0; // Bat dau dung yen trong vung chet (0 = chua)
+static unsigned long holdStuckMs[2] = {0, 0}; // Da keo HET LUC ma banh khong nhuc nhich tu luc nay
+static uint8_t holdBoost[2] = {0, 0};          // PWM cong them khi keo ve ma banh chua nhuc nhich
+static long portOffset = LF_PORT_OFFSET_COUNTS;   // Lenh KO<so>
+static long portOffsetRev = LF_PORT_OFFSET_REV_COUNTS;   // Lenh KB<so> (dung luc LUI)
+static long lockExtra = 0;                     // Xung cong them vao cho giu (+ = tien) - chi khi dung o tru
 static bool servoUp = false;           // Servo da len o vat can laser chua
 static unsigned long servoUpMs = 0;    // Luc servo len (tram READY)
 static bool portSnapValid = false;     // Da ghi muc GPIO6 cua R1 luc tram READY chua
 static uint8_t portSnap = 1;
+static bool portGrabPrev = false;     // R1 dang cam o chu ky truoc (bat canh GAP)
+static uint8_t pingAt = 0;            // Con thoi: dang/vua o diem may (0 = chua toi diem nao)
+static uint8_t pingNext = 1;          // Tru dung TIEP THEO se la diem may
+static bool pingBeen2 = false;        // Da toi diem 2 it nhat 1 lan
+static uint8_t pingSkip = 0;          // So tru con phai BO QUA (di diem 3: bo qua diem 2)
+static const uint8_t PT_MAX = 8;
+static bool pingKnown[PT_MAX] = {false};   // Da biet vi tri diem 1..7 (encoder, cho laser phat hien)
+static long pingPos[PT_MAX] = {0};         // (L + R) / 2 tai cho laser thay tru
+static uint8_t pointNo = 0;                // Dang / vua o diem may cua minh
+static bool oppAttack = false;             // Da xong diem cuoi -> dang sang / dang o tru DOI THU
+static bool oppIgnore = false;             // Dang LUI qua san minh: bo qua tru toi khi qua DIEM 1
+static long oppIgnorePos = 0;              // (L + R) / 2 phai xuong duoi muc nay (da qua DIEM 1)
 static unsigned long portPlacedMs = 0; // Luc thay R1 tha WIP (0 = chua)
 // Moc sieu am phia truoc tai Load Port (bo qua vat dung yen nhu chinh hop Load Port)
 static int16_t portBase[4] = {-1, -1, -1, -1};
@@ -117,6 +134,25 @@ static bool portBaseSet = false;
 static unsigned long portBlockedMs = 0;  // Lan cuoi thay vat MOI phia truoc khi dang giu tram (0 = chua)
 static void resumeFromSonar(unsigned long now);
 static bool driving = false;
+// Quay nhieu: dang lui sang doi thu / dung chan; homeIgnore = dang tien ve, bo qua tru doi thu toi moc
+static bool annoyActive = false;
+static bool ownSideLogged = false;     // Da bao "vao san minh" luot ve nay
+static uint8_t blockPhase = 0;        // Phong toa: 0 chua gap, 1 dung o 50 cm, 2 dang nhich lai, 3 da sat (khoa)
+static bool annoyRefSet = false;
+static long annoyRefL = 0, annoyRefR = 0;   // Encoder luc bat dau LUI (moc nha)
+static bool homeIgnore = false;
+static bool annoyPostNear = false;          // Laser dang thay tru (luc lui) -> in 1 lan / tru
+static uint8_t annoyPosts = 0;
+static bool annoyEnabled = false;           // Luot nay dung che do quay nhieu (thanh SAU da lay mau)
+static bool servedAny = false;              // Da dat xong it nhat 1 tru
+static long lastServedNet = 0;              // Vi tri tru vua dat (xung tu moc nha, + = tien)
+static bool annoyAligning = false;          // Dang TIEN bam line cho xe nam thang truoc khi lui
+static long annoyAlignL = 0, annoyAlignR = 0;
+static float circleFF = LF_CIRCLE_FF;       // Lenh KF<so>
+// Ban do tru (xung tu moc, tang dan) - hoc trong luc chay
+const uint8_t POST_MAX = 16;
+static long postPos[POST_MAX];
+static uint8_t postN = 0;
 static uint8_t seenCnt = 0, lostCnt = 0;
 static EncSnap startL, startR;
 static long winL = 0, winR = 0, prL = 0, prR = 0;
@@ -141,9 +177,11 @@ static void recomputeMask(uint8_t bar) {
   }
 }
 
+static bool rearRev = LF_REAR_EYES_REVERSED;   // Lenh KR: dao chieu PID thanh SAU (thu luc chay)
+
 // Vi tri theo chi so mat (-3.5 = S1 .. +3.5 = S8) -> vi tri dieu khien (dao dau neu thanh lap nguoc)
 static float outPos(float idxPos) {
-  bool rev = (activeBar == 0) ? LF_EYES_REVERSED : LF_REAR_EYES_REVERSED;
+  bool rev = (activeBar == 0) ? LF_EYES_REVERSED : rearRev;
   float p = rev ? -idxPos : idxPos;
   if (p < -3.5f) p = -3.5f;
   if (p > 3.5f)  p = 3.5f;
@@ -510,6 +548,8 @@ static void finishRun(const __FlashStringHelper *reason) {
   motorsOff();
   servoWriteUs(SERVO_PULSE_RUN);                      // Dung giua chung -> servo ve vi tri chay
   obstPausing = false;
+  annoyActive = false;
+  homeIgnore = false;
   lfState = LF_IDLE;
   driving = false;
   EncSnap l = encSnapL(), r = encSnapR();
@@ -581,6 +621,32 @@ void lfStart(bool backupFirst) {
   motorsOff();
   lfState = LF_RUNNING;
   backupPhase = backupFirst;
+  annoyRefSet = false;
+  homeIgnore = false;
+  annoyActive = false;
+  annoyAligning = false;
+  annoyEnabled = false;
+  servedAny = false;
+  postN = 0;
+  pingAt = 0;
+  pingNext = 1;
+  pingBeen2 = false;
+  pingSkip = 0;
+  for (uint8_t i = 0; i < PT_MAX; i++) pingKnown[i] = false;
+  pointNo = 0;
+  oppAttack = false;
+  oppIgnore = false;
+  blockPhase = 0;
+  sonarSetStop(SONAR_STOP_MM, SONAR_CLEAR_MM);
+  if (backupFirst && LF_ANNOY_MODE) {
+    if (REAR_LINE_ENABLED && (cals[1].flags & HAS_BOTH) == HAS_BOTH && validCount(1) >= LF_MIN_VALID_EYES) {
+      annoyActive = true;
+      annoyEnabled = true;
+      Serial.println(F("[LF] CHE DO QUAY NHIEU: LUI sang doi thu chan -> R1 gap -> TIEN dat tru -> LUI lai chan ... lap lai"));
+    } else {
+      Serial.println(F("[LF] Quay nhieu TAT: thanh SAU chua lay mau du (nut D52) -> chay nhiem vu nhu thuong"));
+    }
+  }
   sonarHolding = false;
   sonarReset();
   turnPhase = false;
@@ -820,10 +886,221 @@ static bool lockSettled(unsigned long now);
 static void resumeDriving(unsigned long now);
 static bool frontNewObstacle(uint8_t mask);
 
+// ---------------- Doi thanh bam line giua chung (quay nhieu) ----------------
+// Phanh, doi sang thanh 'bar'; thanh moi thay line -> PID ngay chu ky sau, khong thay -> tim line.
+static void switchBar(uint8_t bar, unsigned long now) {
+  activeBar = bar;
+  searchPhase = false;
+  motorBrake();
+  curL = curR = 0;
+  tgt[0] = tgt[1] = 0;
+  driving = false;
+  lostCnt = 0;
+  primeFilter();
+  float pos = 0;
+  if (currentPos(pos)) {
+    curPos = lastPos = pos;
+    lastSeenMs = now;
+    seenCnt = LF_CONFIRM;
+  } else {
+    seenCnt = 0;
+    searchPhase = true;
+    searchStartMs = searchStageMs = now;
+    searchStage = 0;
+    searchRight = true;
+    syncReset(now, LF_SEARCH_STRAIGHT_PWM);
+  }
+  iTerm = 0;                                          // Khau I cua thanh cu khong dung cho thanh moi
+  pidReset(curPos, now);
+  wheelReset(now);
+  rampStartMs = now;
+  driveStartMs = winMs = now;
+  winL = encSnapL().count;
+  winR = encSnapR().count;
+}
+
+// Quang duong CO DAU (xung, + = tien) tu moc bat dau lui
+static long annoyNet() {
+  return ((encSnapL().count - annoyRefL) + (encSnapR().count - annoyRefR)) / 2;
+}
+
+static void recordPost(long pos) {
+  for (uint8_t i = 0; i < postN; i++) {
+    if (labs(postPos[i] - pos) < LF_POST_MERGE) { postPos[i] = (postPos[i] + pos) / 2; return; }
+  }
+  if (postN >= POST_MAX) return;
+  uint8_t k = postN++;
+  while (k > 0 && postPos[k - 1] > pos) { postPos[k] = postPos[k - 1]; k--; }
+  postPos[k] = pos;
+}
+
+// Khoang cach TB (trung vi) giua 2 tru canh nhau; 0 = chua biet
+static long postSpacing() {
+  if (postN < 2) return 0;
+  long d[POST_MAX];
+  uint8_t n = 0;
+  for (uint8_t i = 1; i < postN; i++) d[n++] = postPos[i] - postPos[i - 1];
+  for (uint8_t i = 1; i < n; i++) {                   // Sap xep chen (n <= 15)
+    long v = d[i];
+    int8_t j = i - 1;
+    while (j >= 0 && d[j] > v) { d[j + 1] = d[j]; j--; }
+    d[j + 1] = v;
+  }
+  return d[n / 2];
+}
+
+static long homeTarget();
+
+// Con bao nhieu xung toi tru CAN DUNG tiep theo (phia truoc); -1 = chua biet
+static long nextPostDist(long net) {
+  long lb = net - 300;
+  long ht = homeTarget();
+  if (lb < ht) lb = ht;
+  for (uint8_t i = 0; i < postN; i++) if (postPos[i] >= lb) return postPos[i] - net;
+  long sp = postSpacing();
+  if (sp <= 0) return -1;
+  long pred = (servedAny ? lastServedNet : 0) + sp;
+  if (pred < lb) pred += ((lb - pred + sp - 1) / sp) * sp;   // Nhay thang, khong lap
+  return pred - net;
+}
+
+// PWM nen khi TIEN tim tru: xa -> nhanh, gan -> cham cho dung chuan
+// Vi tri (L + R) / 2 cua DIEM n: da toi thi lay that, chua toi -> DIEM 3 + (n - 3) x khoang cach TB diem 1..3
+static bool predictPoint(uint8_t n, long &pos) {
+  if (n >= PT_MAX) return false;
+  if (pingKnown[n]) { pos = pingPos[n]; return true; }
+  if (!pingKnown[1] || !pingKnown[3]) return false;
+  long sp = (pingPos[3] - pingPos[1]) / 2;
+  if (sp <= 0) return false;
+  uint8_t k = 3;
+  for (uint8_t i = 4; i < n; i++) if (pingKnown[i]) k = i;   // Diem da biet gan nhat truoc n
+  pos = pingPos[k] + (long)(n - k) * sp;
+  return true;
+}
+
+static float cruisePwm() {
+  if (LF_PORT_PINGPONG && !annoyEnabled && pingNext <= 3 && pingKnown[pingNext] && obstArmed) {
+    long d = labs((encSnapL().count + encSnapR().count) / 2 - pingPos[pingNext]);
+    if (d < LF_APPROACH_COUNTS && followPwm > LF_APPROACH_PWM) return LF_APPROACH_PWM;   // Sap toi diem da biet
+  }
+  if (!annoyEnabled || !annoyRefSet) return followPwm;
+  long d = nextPostDist(annoyNet());
+  if (d < 0) return LF_APPROACH_PWM;                  // Chua biet tru o dau -> cham, de laser bat kip
+  return d > LF_APPROACH_COUNTS ? LF_HOME_PWM : LF_APPROACH_PWM;
+}
+
+// Luc TIEN VE: bo qua tru cho toi vi tri nay (xung tu moc). Da dat tru nao -> phai qua tru do moi nhan tru moi.
+static long homeTarget() {
+  return servedAny ? lastServedNet + LF_OBST_MIN_TRAVEL : -LF_ANNOY_HOME_MARGIN;
+}
+
+static void annoyReturn(unsigned long now, const __FlashStringHelper *why) {
+  ownSideLogged = false;
+  annoyActive = false;
+  blockPhase = 0;
+  bool wasAligning = annoyAligning;
+  annoyAligning = false;
+  Serial.print(F("[LF] "));
+  Serial.print(why);
+  if (wasAligning) {                                  // Dang tien nan thang: cu the bam line TIEN lam nhiem vu
+    Serial.println(F(" -> chua lui sang, TIEN lam nhiem vu luon"));
+    obstArmed = true;
+    obstClearSince = 0;
+    return;
+  }
+  if (backupPhase || turnPhase) {                     // Chua lui sang: xoay xong se tu bam line TIEN
+    Serial.println(F(" -> bo quay nhieu, xoay xong TIEN lam nhiem vu"));
+    return;
+  }
+  if (sonarHolding) {
+    runStartMs += now - sonarHoldMs;                  // Thoi gian dung chan khong tinh vao gioi han
+    sonarHolding = false;
+    sonarReset();
+  }
+  homeIgnore = annoyRefSet && annoyNet() < homeTarget();
+  Serial.print(F(" -> TIEN ve (thanh TRUOC)"));
+  if (homeIgnore) {
+    Serial.print(servedAny ? F(", bo qua tru toi khi qua tru vua dat: con ") : F(", bo qua tru doi thu: con "));
+    Serial.print(homeTarget() - annoyNet());
+    Serial.print(F(" xung"));
+  }
+  Serial.println();
+  obstArmed = true;
+  obstClearSince = 0;
+  switchBar(0, now);
+}
+
+// Dat xong 1 tru -> nhac servo, LUI lai sang doi thu chan tiep (cho R1 gap moi ve)
+static void annoyFromPort(unsigned long now) {
+  resumeDriving(now);                                 // Servo ve 840, khong tinh thoi gian dung, reset PID
+  obstArmed = true;
+  obstClearSince = 0;
+  portBaseSet = false;
+  if (!annoyRefSet) {                                 // Chua co moc (khong qua lui/xoay): lay tru nay lam moc
+    annoyRefL = encSnapL().count;
+    annoyRefR = encSnapR().count;
+    annoyRefSet = true;
+    postN = 0;
+  }
+  recordPost(annoyNet());
+  lastServedNet = annoyNet();
+  servedAny = true;
+  annoyActive = true;
+  blockPhase = 0;
+  annoyAligning = false;
+  homeIgnore = false;
+  annoyPostNear = true;                               // Dang canh tru vua dat
+  annoyPosts = 0;
+  Serial.print(F("[LF] Nhac servo, ROI TRAM (vi tri "));
+  Serial.print(lastServedNet);
+  Serial.println(F(" xung) -> LUI sang doi thu chan, cho R1 gap moi ve tru TIEP THEO"));
+  switchBar(1, now);
+}
+
 // ---------------- Vat can ----------------
 // Tra ve true neu 2 banh phai DUNG trong chu ky nay (dang dung truoc vat can).
 static bool obstacleStep(unsigned long now) {
   if (!OBST_ENABLED || !obstPresent()) return false;
+  // Ghi vi tri moi tru laser thay (ban do tru), ke ca luc bo qua
+  if (annoyEnabled && annoyRefSet && !obstPausing) {
+    bool near = obstNear();
+    if (near && !annoyPostNear) {
+      recordPost(annoyNet());
+      if (annoyActive || homeIgnore) {
+        annoyPosts++;
+        Serial.print(F("[LF] Bo qua tru o "));
+        Serial.print(annoyNet());
+        Serial.print(F(" xung (ban do "));
+        Serial.print(postN);
+        Serial.print(F(" tru, cach "));
+        Serial.print(postSpacing());
+        Serial.println(F(")"));
+      }
+    }
+    annoyPostNear = near;
+  }
+  if (annoyActive) return false;                      // Lui sang doi thu / tien nan thang: khong dung o tru
+  if (homeIgnore) {
+    if (annoyNet() < homeTarget()) return false;
+    homeIgnore = false;
+    obstArmed = !obstNear();                          // Dang canh tru ngay moc -> doi qua no roi moi nhan
+    obstClearSince = 0;
+    obstResumeL = encSnapL().count;
+    obstResumeR = encSnapR().count;
+    Serial.println(servedAny ? F("[LF] DA QUA TRU VUA DAT -> dung o tru TIEP THEO")
+                             : F("[LF] VE TOI MOC -> bat dau dung o tru cua minh"));
+    return false;
+  }
+  if (oppAttack && oppIgnore) {                       // Lui qua san minh: bo qua tru toi khi qua DIEM 1
+    if ((encSnapL().count + encSnapR().count) / 2 > oppIgnorePos) return false;
+    oppIgnore = false;
+    obstArmed = !obstNear();                          // Dang canh tru -> doi qua roi moi nhan
+    obstClearSince = 0;
+    obstResumeL = encSnapL().count;
+    obstResumeR = encSnapR().count;
+    Serial.println(F("[LF] DA QUA DIEM 1 -> vao san DOI THU, dung o tru dau tien de DAP"));
+    return false;
+  }
   if (activeBar == 1 && !LF_OBST_WHEN_REVERSE) return false;
   if (obstPausing) {                                  // DUNG HAN + KHOA BANH -> cho nut D40/D42/D44
     lockStep(now);
@@ -836,10 +1113,28 @@ static bool obstacleStep(unsigned long now) {
       portPlacedMs = 0;
       portBaseSet = false;
       portBlockedMs = 0;
+      portGrabPrev = r1Valid() && r1Holding();
       Serial.print(F("[LF] Xe da dung yen ("));
       Serial.print(now - obstPauseMs);
-      Serial.print(F(" ms) -> servo LEN 2170 us (tram READY) | R1: "));
-      Serial.println(portSnapValid ? F("co tin, cho R1 dat WIP") : F("MAT SONG, cho tin"));
+      Serial.print(F(" ms) -> servo LEN 2170 us (tram READY, "));
+      if (LF_PORT_PINGPONG && !annoyEnabled) {
+        Serial.print(F("DIEM "));
+        Serial.print(pingAt);
+        if (pingAt == 3) Serial.print(F(" - DUNG HAN O DAY"));
+        else if (pingAt == 1 && pingBeen2) Serial.print(F(" - R1 DANG CAM -> DIEM 3, R1 DAT -> DIEM 2"));
+      }
+      else if (oppAttack) Serial.print(F("TRU DOI THU - dung luon"));
+      else {
+        Serial.print(F("DIEM "));
+        Serial.print(pointNo);
+        if (LF_LAST_OWN_POINT && pointNo >= LF_LAST_OWN_POINT) Serial.print(F(" (cuoi) - R1 THA -> 2 s -> sang tru DOI THU"));
+      }
+      Serial.print(F(") | R1: "));
+      if (LF_PORT_LAST && (int)obstStops >= (int)LF_PORT_LAST) Serial.println(F("TRU CUOI -> DUNG HAN O DAY"));
+      else if (!LF_PORT_LEAVE_ON_GRAB) Serial.println(portSnapValid ? F("co tin, cho R1 dat WIP") : F("MAT SONG, cho tin"));
+      else if (!r1Valid()) Serial.println(F("MAT SONG, cho tin roi cho R1 GAP"));
+      else Serial.println(portGrabPrev ? F("DANG CAM SAN -> cho R1 nha roi GAP lai moi di")
+                                       : F("cho R1 GAP de sang tru tiep"));
     }
     if (servoUp) {
       // Moc sieu am phia truoc (sau khi xe dung yen va sieu am do vai lan)
@@ -871,9 +1166,103 @@ static bool obstacleStep(unsigned long now) {
         Serial.print(LF_PORT_PLACED_SETTLE_MS);
         Serial.println(F(" ms (tha thanh cong) roi sang tram tiep"));
       }
-      bool frontClear = portBlockedMs == 0 || now - portBlockedMs >= LF_PORT_CLEAR_MS;
+      if (oppAttack) return true;                     // O tru doi thu: dung luon, servo da dap
+      // 29/11: tru cuoi -> dung han; con lai roi tru khi R1 GAP (canh len cua D42)
+      if (LF_PORT_LAST && (int)obstStops >= (int)LF_PORT_LAST) return true;
+      // 29/11: CON THOI - diem 3 dung han; ve lai diem 1 ma R1 dang cam -> tien qua diem 2 toi diem 3
+      if (LF_PORT_PINGPONG && !annoyEnabled) {
+        if (pingAt == 3) {                            // DIEM 3: R1 DAT -> giu 2 s -> LUI sang phong toa doi thu
+          if (!(portPlacedMs && now - portPlacedMs >= LF_PORT_PLACED_SETTLE_MS)) return true;
+          if (!(REAR_LINE_ENABLED && (cals[1].flags & HAS_BOTH) == HAS_BOTH)) {
+            if (portPlacedMs != 1) Serial.println(F("[LF] !!! Thanh SAU chua lay mau (nut D52) -> KHONG lui sang doi thu, dung o DIEM 3"));
+            portPlacedMs = 1;
+            return true;
+          }
+          Serial.println(F("[LF] DIEM 3 xong -> LUI sang PHONG TOA doi thu (nho DIEM 3 de quay ve DIEM 4)"));
+          annoyEnabled = true;                        // Tu day: che do quay nhieu (lui chan / tien ve tru tiep)
+          annoyRefSet = false;                        // Moc = DIEM 3 (annoyFromPort dat)
+          postN = 0;
+          annoyFromPort(now);
+          return false;
+        }
+        bool clear = portBlockedMs == 0 || now - portBlockedMs >= LF_PORT_CLEAR_MS;
+        if (pingAt == 1 && pingBeen2 && r1Valid() && r1Holding() && clear) {
+          if (portBlockedMs) Serial.println(F("[LF] Phia truoc da thoang"));
+          Serial.println(F("[LF] R1 DANG CAM o DIEM 1 -> nhac servo, TIEN qua DIEM 2 (bo qua) toi DIEM 3"));
+          resumeDriving(now);
+          portBaseSet = false;
+          pingNext = 3;
+          pingSkip = 1;
+          if (activeBar != 0) switchBar(0, now);
+          return false;
+        }
+      }
+      if (LF_PORT_LEAVE_ON_GRAB && !annoyEnabled) {
+        bool grab = r1Valid() && r1Holding();
+        bool edge = grab && !portGrabPrev;
+        portGrabPrev = grab;
+        bool clear = portBlockedMs == 0 || now - portBlockedMs >= LF_PORT_CLEAR_MS;
+        if (edge && !clear) { portGrabPrev = false; return true; }   // Vat can phia truoc: giu canh, di khi thoang
+        if (edge) {
+          if (portBlockedMs) Serial.println(F("[LF] Phia truoc da thoang"));
+          Serial.print(F("[LF] R1 GAP WIP sau "));
+          Serial.print((now - servoUpMs) / 1000.0f, 1);
+          Serial.println(F(" s -> nhac servo, ROI TRU -> sang tru tiep theo"));
+          resumeDriving(now);
+          return false;
+        }
+        return true;
+      }
+      // Quay nhieu: roi tram bang cach LUI -> phia truoc co vat cung khong sao (sieu am SAU lo khi lui)
+      bool pingBack = LF_PORT_PINGPONG && !annoyEnabled && pingAt == 2;   // Roi diem 2 bang cach LUI
+      bool frontClear = annoyEnabled || pingBack || portBlockedMs == 0 || now - portBlockedMs >= LF_PORT_CLEAR_MS;
+      if (portPlacedMs && now - portPlacedMs >= LF_PORT_PLACED_SETTLE_MS && annoyEnabled &&
+          LF_LAST_OWN_POINT && pointNo >= LF_LAST_OWN_POINT) {
+        bool clr = portBlockedMs == 0 || now - portBlockedMs >= LF_PORT_CLEAR_MS;
+        if (!clr) return true;                        // Phia truoc co vat -> cho thoang
+        Serial.print(F("[LF] DIEM "));
+        Serial.print(pointNo);
+        if (!(REAR_LINE_ENABLED && (cals[1].flags & HAS_BOTH) == HAS_BOTH)) {
+          if (portPlacedMs != 1) Serial.println(F(" xong nhung thanh SAU chua lay mau (nut D52) -> KHONG lui, dung o day"));
+          portPlacedMs = 1;
+          return true;
+        }
+        Serial.println(F(" xong (R1 tha + 2 s) -> nhac servo, LUI sang san DOI THU, bo qua tru minh toi khi qua DIEM 1"));
+        resumeDriving(now);
+        portBaseSet = false;
+        oppAttack = true;
+        oppIgnore = pingKnown[1];
+        oppIgnorePos = pingPos[1] - LF_OWN_SIDE_MARGIN;
+        annoyActive = false;
+        homeIgnore = false;
+        switchBar(1, now);
+        return false;
+      }
+      if (portPlacedMs && now - portPlacedMs >= LF_PORT_PLACED_SETTLE_MS && frontClear && annoyEnabled) {
+        annoyFromPort(now);
+        return false;
+      }
       if (portPlacedMs && now - portPlacedMs >= LF_PORT_PLACED_SETTLE_MS && frontClear) {
         if (portBlockedMs) Serial.println(F("[LF] Phia truoc da thoang"));
+        if (LF_PORT_PINGPONG && !annoyEnabled) {
+          bool rearOk = REAR_LINE_ENABLED && (cals[1].flags & HAS_BOTH) == HAS_BOTH;
+          if (pingBack && !rearOk) {
+            if (portPlacedMs != 1) Serial.println(F("[LF] !!! Thanh SAU chua lay mau (nut D52) -> KHONG lui ve diem 1, dung o day"));
+            portPlacedMs = 1;                         // Chi bao 1 lan, dung luon
+            return true;
+          }
+          resumeDriving(now);
+          portBaseSet = false;
+          pingNext = pingBack ? 1 : 2;
+          if (pingBack) {
+            Serial.println(F("[LF] Nhac servo, ROI DIEM 2 -> LUI (thanh SAU) ve DIEM 1 (toi do R1 DANG CAM -> sang DIEM 3)"));
+            switchBar(1, now);
+          } else {
+            Serial.println(F("[LF] Nhac servo, ROI DIEM 1 -> TIEN (thanh TRUOC) sang DIEM 2"));
+            if (activeBar != 0) switchBar(0, now);
+          }
+          return false;
+        }
         Serial.println(F("[LF] Nhac servo, ROI TRAM -> sang tram tiep theo"));
         resumeDriving(now);
         return false;
@@ -896,6 +1285,27 @@ static bool obstacleStep(unsigned long now) {
     return false;
   }
   if (obstNear()) {
+    if (LF_PORT_PINGPONG && !annoyEnabled && pingSkip > 0) {   // Di diem 3: chay qua diem 2, khong dung
+      pingSkip--;
+      obstArmed = false;                              // Doi qua han tru nay roi moi nhan tru tiep
+      obstClearSince = 0;
+      obstResumeL = encSnapL().count;
+      obstResumeR = encSnapR().count;
+      Serial.print(F("[LF] Bo qua DIEM 2 ("));
+      Serial.print(mm);
+      Serial.println(F(" mm) -> chay tiep toi DIEM 3"));
+      return false;
+    }
+    if (annoyEnabled && annoyRefSet) recordPost(annoyNet());
+    if (oppAttack) {
+      Serial.println(F("[LF] TOI TRU DOI THU -> dung, servo DAP"));
+    } else if (LF_PORT_PINGPONG && !annoyEnabled) {
+      pingAt = pingNext;
+      if (pingAt == 2) pingBeen2 = true;
+      pointNo = pingAt;
+    } else {
+      pointNo++;
+    }
     obstPausing = true;
     obstPauseMs = now;
     servoUp = false;                                  // Servo LEN sau khi xe dung yen (lockSettled)
@@ -903,6 +1313,11 @@ static bool obstacleStep(unsigned long now) {
     curL = curR = 0;
     tgt[0] = tgt[1] = 0;
     lockStart(now);                                   // Phanh nguoc (dung gap) roi giu vi tri
+    lockExtra = driveFwd ? portOffset : -portOffsetRev;  // Do lech cho dung o tru (theo chieu dang chay)
+    if (!oppAttack && driveFwd && pointNo >= 1 && pointNo < PT_MAX && !pingKnown[pointNo]) {
+      pingPos[pointNo] = (lockHitPos[0] + lockHitPos[1]) / 2;  // Nho lan dau toi (TIEN) -> cham lai lan sau
+      pingKnown[pointNo] = true;
+    }
     lockStep(now);
     Serial.print(F("[LF] VAT CAN "));
     Serial.print(mm);
@@ -931,6 +1346,8 @@ static void lockStart(unsigned long now) {
   lockT0 = lockVMs = now;
   lockBraking = true;
   lockSettleMs = 0;
+  holdStuckMs[0] = holdStuckMs[1] = 0;
+  holdBoost[0] = holdBoost[1] = 0;
 }
 
 static int16_t clampSigned(float u, int16_t lo, int16_t hi) {
@@ -957,8 +1374,8 @@ static void lockStep(unsigned long now) {
                 now - lockT0 >= 30;
     if (done || now - lockT0 >= LF_BRAKE_MAX_MS) {
       lockBraking = false;
-      lockPos[0] = LF_LOCK_RETURN ? lockHitPos[0] : c[0];   // Keo ve cho phat hien vat
-      lockPos[1] = LF_LOCK_RETURN ? lockHitPos[1] : c[1];
+      lockPos[0] = (LF_LOCK_RETURN ? lockHitPos[0] : c[0]) + lockExtra;   // Keo ve cho phat hien vat (+ do lech tru)
+      lockPos[1] = (LF_LOCK_RETURN ? lockHitPos[1] : c[1]) + lockExtra;
       Serial.print(F("[LF] PHANH XONG sau "));
       Serial.print(now - lockT0);
       Serial.print(F(" ms | troi them TRAI="));
@@ -980,8 +1397,28 @@ static void lockStep(unsigned long now) {
   for (uint8_t w = 0; w < 2; w++) {
     long err = lockPos[w] - c[w];
     if (labs(err) > LF_HOLD_DEADBAND) {
-      out[w] = clampSigned(LF_HOLD_KP * err, LF_HOLD_MIN_PWM, LF_HOLD_MAX_PWM);
+      // Keo ve ma banh khong nhuc nhich (ma sat) -> tang dan luc; het luc van ket -> nhan cho hien tai, phanh
+      const uint8_t boostMax = LF_HOLD_MAX_PWM - LF_HOLD_MIN_PWM;
+      if (fabsf(lockV[w]) < LF_HOLD_STUCK_SPEED) {
+        if (holdBoost[w] < boostMax) {
+          holdBoost[w] = (holdBoost[w] + LF_HOLD_BOOST_STEP > boostMax) ? boostMax : holdBoost[w] + LF_HOLD_BOOST_STEP;
+          holdStuckMs[w] = 0;
+        } else if (holdStuckMs[w] == 0) {
+          holdStuckMs[w] = now | 1;
+        } else if (now - holdStuckMs[w] >= LF_HOLD_STUCK_MS) {
+          lockPos[w] = c[w];
+          holdStuckMs[w] = 0;
+          holdBoost[w] = 0;
+          continue;                                   // out = 0 -> phanh
+        }
+      } else {
+        holdStuckMs[w] = 0;
+      }
+      out[w] = clampSigned(LF_HOLD_KP * err, LF_HOLD_MIN_PWM + holdBoost[w], LF_HOLD_MAX_PWM);
       inBand = false;
+    } else {
+      holdStuckMs[w] = 0;
+      holdBoost[w] = 0;
     }
   }
   if (!inBand) lockSettleMs = 0;
@@ -1030,6 +1467,15 @@ static void updateRun(unsigned long now) {
   if (now - lastCtrlMs < LF_PERIOD_MS) return;
   lastCtrlMs = now;
 
+  // Quay nhieu: R1 GAP WIP -> thoi chan, tien ve lam nhiem vu
+  if (annoyActive && r1Valid() && r1Holding()) annoyReturn(now, F("R1 GAP WIP"));
+
+  // Nguong sieu am: lui phong toa -> 50 cm (roi 15 cm khi nhich); con lai SONAR_STOP_MM
+  bool blocking = annoyActive && activeBar == 1 && !LF_ANNOY_CHASE;
+  if (blocking && blockPhase >= 2) sonarSetStop(LF_BLOCK_NEAR_MM, LF_BLOCK_NEAR_MM + 30);
+  else if (blocking)               sonarSetStop(LF_BLOCK_STOP_MM, LF_BLOCK_STOP_MM + 30);
+  else                             sonarSetStop(SONAR_STOP_MM, SONAR_CLEAR_MM);
+
   // Sieu am: vat < SONAR_STOP_MM theo huong dang chay -> DUNG + KHOA BANH, het vat tu di tiep
   if (!sonarHolding && !obstPausing) {               // Dang giu Load Port: sieu am chi chan viec roi tram
     uint8_t mask = sonarMaskNow();
@@ -1042,10 +1488,14 @@ static void updateRun(unsigned long now) {
       sonarHoldMask = mask;
       sonarReset();                                   // Bat dau dem "het vat" tu dau
       lockStart(now);                                 // KHOA BANH: phanh nguoc roi giu vi tri
+      lockExtra = 0;
       lockStep(now);
       curL = curR = 0;
       tgt[0] = tgt[1] = 0;
-      Serial.print(F("[LF] SIEU AM "));
+      if (blocking) blockPhase = (blockPhase >= 2) ? 3 : 1;
+      Serial.print(!blocking ? F("[LF] SIEU AM ")
+                   : blockPhase == 3 ? F("[LF] DA SAT DOI THU - KHOA BANH PHONG TOA, cho R1 DANG CAM | SIEU AM ")
+                                     : F("[LF] THAY DOI THU - DUNG + KHOA, roi NHICH LAI GAN | SIEU AM "));
       Serial.print(sonarName(hit));
       Serial.print(F(": "));
       Serial.print(sonarMm(hit) / 10.0f, 1);
@@ -1056,11 +1506,36 @@ static void updateRun(unsigned long now) {
       Serial.println(F(" cm) tu di tiep."));
     }
   }
-  if (sonarHolding && sonarClear(sonarHoldMask)) {
+  bool annoyBlock = annoyActive && activeBar == 1 && !LF_ANNOY_CHASE;   // Dung yen chan doi thu toi khi R1 gap
+  if (sonarHolding && !annoyBlock && sonarClear(sonarHoldMask)) {
     Serial.print(F("[LF] HET VAT CAN (sieu am) sau "));
     Serial.print((now - sonarHoldMs) / 1000.0f, 1);
     Serial.println(F(" s -> TU DI TIEP"));
     resumeFromSonar(now);
+  }
+  // Phong toa: da dung o 50 cm -> cho xe dung yen roi LUI TU TU lai gan (< 15 cm)
+  if (sonarHolding && annoyBlock && blockPhase == 1 && !lockBraking && now - sonarHoldMs >= LF_BLOCK_PAUSE_MS) {
+    int dmin = -1;
+    for (uint8_t i = 0; i < SONAR_COUNT; i++) {
+      if (!(SONAR_REAR_MASK & (1 << i))) continue;
+      int d = sonarMm(i);
+      if (d >= SONAR_MIN_MM && (dmin < 0 || d < dmin)) dmin = d;
+    }
+    if (dmin >= 0 && dmin < LF_BLOCK_NEAR_MM) {
+      blockPhase = 3;
+      Serial.print(F("[LF] Da sat doi thu ("));
+      Serial.print(dmin / 10.0f, 1);
+      Serial.println(F(" cm) -> KHOA BANH PHONG TOA, cho R1 DANG CAM"));
+    } else {
+      blockPhase = 2;
+      Serial.print(F("[LF] NHICH LAI GAN doi thu (dang "));
+      if (dmin < 0) Serial.print('-'); else Serial.print(dmin / 10.0f, 1);
+      Serial.print(F(" cm) toi < "));
+      Serial.print(LF_BLOCK_NEAR_MM / 10);
+      Serial.println(F(" cm"));
+      sonarSetStop(LF_BLOCK_NEAR_MM, LF_BLOCK_NEAR_MM + 30);
+      resumeFromSonar(now);
+    }
   }
   if (sonarHolding) {
     lockStep(now);                                    // Phanh nguoc / giu vi tri bang encoder
@@ -1181,6 +1656,19 @@ static void updateRun(unsigned long now) {
       Serial.print(F(" xung xoay | vi tri="));
       Serial.print(curPos, 2);
       printEyeMap();
+      if (annoyActive) {
+        Serial.println(F(" -> QUAY NHIEU: TIEN bam line 1 doan cho xe nam thang, roi LUI sang doi thu | MOC NHA o day"));
+        annoyRefL = encSnapL().count;
+        annoyRefR = encSnapR().count;
+        annoyRefSet = true;
+        annoyPostNear = obstPresent() && obstNear();
+        annoyPosts = 0;
+        postN = 0;
+        annoyAligning = true;
+        annoyAlignL = encSnapL().count;
+        annoyAlignR = encSnapR().count;
+        return;
+      }
       Serial.println(F(" -> BAM LINE PID"));
       return;
     }
@@ -1325,11 +1813,38 @@ static void updateRun(unsigned long now) {
     if (now - rampStartMs < LF_RAMP_MS) ramp = LF_RAMP_MIN + (1.0f - LF_RAMP_MIN) * (now - rampStartMs) / (float)LF_RAMP_MS;
     if (LF_FOLLOW_PWM_MODE) {
       // PWM truc tiep: nen 204 (80%), vao cua giam toi LF_FOLLOW_MIN_PWM
-      float base = followPwm * (1.0f - curveSlow * fabsf(curPos) / 3.5f);
+      float basePwm = (annoyActive && activeBar == 1) ? (blockPhase == 2 ? LF_BLOCK_CREEP_PWM : LF_ANNOY_REV_PWM)
+                    : (homeIgnore ? LF_HOME_PWM : cruisePwm());
+      // Tien ve SAN MINH (da toi gan DIEM 1 theo encoder) -> toi da LF_OWN_PWM cho dung tru chuan
+      if (activeBar == 0 && annoyEnabled && annoyRefSet && pingKnown[1] && basePwm > LF_OWN_PWM) {
+        long own = pingPos[1] - (annoyRefL + annoyRefR) / 2 - LF_OWN_SIDE_MARGIN;   // Theo moc annoyNet
+        if (annoyNet() >= own) {
+          if (!ownSideLogged) {
+            ownSideLogged = true;
+            Serial.println(F("[LF] VAO SAN MINH (gan DIEM 1) -> giam toc 80% de dung tru chuan"));
+          }
+          basePwm = LF_OWN_PWM;
+        }
+      }
+      if (oppAttack) basePwm = oppIgnore ? LF_ANNOY_REV_PWM : LF_ATTACK_PWM;   // San minh: nhanh, san doi thu: chuan
+      // Sap toi DIEM tiep theo (da biet hoac du doan theo diem 1..3) -> cham lai cho laser bat chuan
+      if (activeBar == 0 && annoyEnabled && !annoyActive && !oppAttack && basePwm > LF_APPROACH_PWM) {
+        long pred;
+        if (predictPoint(pointNo + 1, pred)) {
+          long d = pred - (encSnapL().count + encSnapR().count) / 2;
+          if (d < LF_PRED_APPROACH_COUNTS) basePwm = LF_APPROACH_PWM;
+        }
+      }
+      float base = basePwm * (1.0f - curveSlow * fabsf(curPos) / 3.5f);
       base *= ramp;
       if (base < LF_FOLLOW_MIN_PWM) base = LF_FOLLOW_MIN_PWM;
       curBaseSpd = base;
-      float l = base + corr, r = base - corr;
+      float l = base * (1.0f + circleFF) + corr;     // Vong tron: banh PHAI (trong vong) cham hon, ca 2 chieu
+      float r = base * (1.0f - circleFF) - corr;
+      // Toc do toi da: 1 banh vuot 255 -> GIAM banh kia cung luong do (giu nguyen do chenh = luc lai),
+      // khong cat mat phan PID (truoc day cat -> xe vang line o toc do cao roi phai tim line cham)
+      if (l > PWM_MAX_DRIVE) { r -= l - PWM_MAX_DRIVE; l = PWM_MAX_DRIVE; }
+      if (r > PWM_MAX_DRIVE) { l -= r - PWM_MAX_DRIVE; r = PWM_MAX_DRIVE; }
       curL = (uint8_t)constrain(l, 0.0f, (float)PWM_MAX_DRIVE);
       curR = (uint8_t)constrain(r, 0.0f, (float)PWM_MAX_DRIVE);
       tgt[0] = tgt[1] = 0;
@@ -1340,13 +1855,29 @@ static void updateRun(unsigned long now) {
       base *= ramp;
       if (base < LF_MIN_SPEED) base = LF_MIN_SPEED;
       curBaseSpd = base;
-      tgt[0] = constrain(base + corr, 0.0f, LF_MAX_SPEED);
-      tgt[1] = constrain(base - corr, 0.0f, LF_MAX_SPEED);
+      tgt[0] = constrain(base * (1.0f + circleFF) + corr, 0.0f, LF_MAX_SPEED);
+      tgt[1] = constrain(base * (1.0f - circleFF) - corr, 0.0f, LF_MAX_SPEED);
       wheelStep(now);
     }
     driveFwd = (activeBar == 0);
     if (!motorDriveLRDir(curL, curR, driveFwd)) { finishRun(F("driver: chan bi khoa bao ve")); return; }
     if (!motorDriveCheck())        { finishRun(F("driver: chan IN doc lai sai (chap / qua tai)")); return; }
+
+    // Quay nhieu: da tien du xa va line o giua thanh TRUOC (xe nam thang) -> doi sang thanh SAU, LUI
+    if (annoyActive && annoyAligning && activeBar == 0) {
+      long fwd = ((encSnapL().count - annoyAlignL) + (encSnapR().count - annoyAlignR)) / 2;
+      bool centered = seen && fabsf(curPos) < LF_ANNOY_ALIGN_POS;
+      if (fwd >= LF_ANNOY_ALIGN_COUNTS && (centered || fwd >= 3 * LF_ANNOY_ALIGN_COUNTS)) {
+        annoyAligning = false;
+        Serial.print(F("[LF] Xe da nam thang (tien "));
+        Serial.print(fwd);
+        Serial.print(F(" xung, vi tri="));
+        Serial.print(curPos, 2);
+        Serial.println(F(") -> LUI bam line (thanh SAU) sang doi thu, bo qua tru"));
+        switchBar(1, now);
+        return;
+      }
+    }
 
     if (now - driveStartMs >= LF_STALL_CHECK_MS && now - winMs >= LF_STALL_WINDOW_MS) {
       EncSnap l = encSnapL(), r = encSnapR();
@@ -1452,6 +1983,11 @@ static void resumeFromSonar(unsigned long now) {
   driveStartMs = winMs = now;
   winL = encSnapL().count;
   winR = encSnapR().count;
+}
+
+void lfAnnoyReturn() {
+  if (lfState == LF_RUNNING && annoyActive) annoyReturn(millis(), F("Lenh Q (gia lap R1 gap)"));
+  else Serial.println(F("[LF] Q: khong o che do quay nhieu."));
 }
 
 void lfContinue() {
@@ -1587,16 +2123,33 @@ void lfPrintTune() {
   }
   Serial.print(F(" | giam toc cua KC="));
   Serial.print(curveSlow, 2);
+  Serial.print(F(" | bu vong tron KF="));
+  Serial.print(circleFF, 3);
+  Serial.print(F(" | lech cho dung tru KO="));
+  Serial.print(portOffset);
+  Serial.print(F(" (tien) KB="));
+  Serial.print(portOffsetRev);
+  Serial.print(F(" (lui)"));
+  Serial.print(F(" | thanh SAU dao="));
+  Serial.print(rearRev ? F("true") : F("false"));
   Serial.println(F("   (chi RAM - bao lai de ghi vao config.h)"));
 }
 
 void lfTune(char what, float v) {
-  if (v < 0) v = 0;
+  if (v < 0 && what != 'F' && what != 'O' && what != 'B') v = 0;
   switch (what) {
+    case 'R':
+      rearRev = !rearRev;
+      Serial.print(F("[PID] Dao chieu PID thanh SAU -> LF_REAR_EYES_REVERSED = "));
+      Serial.println(rearRev ? F("true") : F("false"));
+      break;
     case 'P': PID_KP = v; break;
     case 'I': PID_KI = v; iTerm = 0; break;
     case 'D': PID_KD = v; break;
     case 'C': curveSlow = v > 0.95f ? 0.95f : v; break;
+    case 'O': portOffset = (long)v; break;            // Xung, am = dung lui lai
+    case 'B': portOffsetRev = (long)v; break;         // Nhu KO nhung khi dung luc LUI
+    case 'F': circleFF = v > 0.4f ? 0.4f : (v < -0.4f ? -0.4f : v); break;   // Am = banh TRAI cham hon
     case 'V':
       if (v > PWM_MAX_DRIVE) v = PWM_MAX_DRIVE;
       if (v < LF_FOLLOW_MIN_PWM) v = LF_FOLLOW_MIN_PWM;

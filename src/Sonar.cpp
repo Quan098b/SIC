@@ -9,6 +9,7 @@ static uint8_t nearCnt[SONAR_COUNT] = {0, 0, 0, 0};
 static uint8_t clearCnt[SONAR_COUNT] = {0, 0, 0, 0};
 static unsigned long lastPingMs = 0;
 static uint8_t nextIdx = 0;
+static int stopMm = SONAR_STOP_MM, clearMm = SONAR_CLEAR_MM;   // Nguong dang dung (sonarSetStop)
 
 const __FlashStringHelper *sonarName(uint8_t i) {
   switch (i) {
@@ -52,9 +53,9 @@ static void accept(uint8_t i, int mm) {
   if (mm == -2) return;
   if (mm == -3) mm = -1;                              // Khong tra loi -> coi nhu khong co vat
   lastMm[i] = mm;
-  if (mm >= SONAR_MIN_MM && mm < SONAR_STOP_MM) { if (nearCnt[i] < 255) nearCnt[i]++; }
+  if (mm >= SONAR_MIN_MM && mm < stopMm) { if (nearCnt[i] < 255) nearCnt[i]++; }
   else nearCnt[i] = 0;
-  if (mm < 0 || mm >= SONAR_CLEAR_MM) { if (clearCnt[i] < 255) clearCnt[i]++; }   // Khong co vat / xa
+  if (mm < 0 || mm >= clearMm) { if (clearCnt[i] < 255) clearCnt[i]++; }   // Khong co vat / xa
   else if (mm >= SONAR_MIN_MM) clearCnt[i] = 0;                                      // Con vat gan
   // (mm < SONAR_MIN_MM: so do khong hop le -> giu nguyen bo dem)
 }
@@ -91,6 +92,13 @@ bool sonarClear(uint8_t mask) {
 
 void sonarReset() {
   for (uint8_t i = 0; i < SONAR_COUNT; i++) { nearCnt[i] = 0; clearCnt[i] = 0; }
+}
+
+void sonarSetStop(int s, int c) {
+  if (s == stopMm && c == clearMm) return;
+  stopMm = s;
+  clearMm = c;
+  sonarReset();
 }
 
 void sonarPrint() {

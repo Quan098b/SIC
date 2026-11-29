@@ -11,6 +11,7 @@
 #include "ServoArm.h"
 #include "Sonar.h"
 #include "R1Link.h"
+#include "Diag.h"
 
 // ============================================================================
 // Robot SIC - Arduino Mega 2560 - Serial 115200
@@ -54,6 +55,7 @@ void setup() {
   learnInit();
 
   Serial.begin(SERIAL_BAUD);
+  diagInit();             // Ly do khoi dong lai (sut ap?), bat dau do RAM / vong loop
   printHelp();
   printDriverFaults();
   learnLoadSaved();       // Mau MATCH tu EEPROM (van DISARMED, dong co dung)
@@ -63,6 +65,7 @@ void setup() {
 }
 
 void loop() {
+  diagLoop();
   serialCommandPoll();
 
   unsigned long now = millis();
