@@ -565,7 +565,7 @@ static void finishRun(const __FlashStringHelper *reason) {
   Serial.println((l.invalid - startL.invalid) + (r.invalid - startR.invalid));
 }
 
-void lfStart(bool backupFirst) {
+void lfStart(bool backupFirst, uint8_t startPoint) {
   if (backupFirst) activeBar = 0;                    // Nut chay: lui roi bam line bang thanh TRUOC
   const LfCal &cal = cals[activeBar];
   if ((cal.flags & HAS_BOTH) != HAS_BOTH) {
@@ -636,6 +636,27 @@ void lfStart(bool backupFirst) {
   pointNo = 0;
   oppAttack = false;
   oppIgnore = false;
+  if (LF_PORT_PINGPONG && startPoint >= 2 && startPoint <= 5) {   // NUT 2..5: cac diem truoc da dat -> chay qua
+    pingNext = startPoint;
+    pingSkip = startPoint - 1;
+    Serial.print(F("[LF] NUT "));
+    Serial.print(startPoint);
+    Serial.print(F(": BO QUA DIEM 1.."));
+    Serial.print(startPoint - 1);
+    Serial.print(F(" -> dung o DIEM "));
+    Serial.print(startPoint);
+    Serial.println(F(", sau do chay nhu cu"));
+  }
+  if (startPoint == 6) {                              // NUT 6: ra o, LUI sang tru doi thu dau tien, dap
+    if (REAR_LINE_ENABLED && (cals[1].flags & HAS_BOTH) == HAS_BOTH) {
+      oppAttack = true;
+      oppIgnore = true;
+      oppIgnorePos = -0x7FFFFFFFL;                    // Xoay xong moi dat moc (truoc do bo qua moi tru)
+      Serial.println(F("[LF] NUT 6: ra o -> TIEN nan thang -> LUI sang tru DOI THU dau tien, servo DAP, dung luon"));
+    } else {
+      Serial.println(F("[LF] NUT 6: thanh SAU chua lay mau (nut D52) -> chay nhu D50"));
+    }
+  }
   blockPhase = 0;
   sonarSetStop(SONAR_STOP_MM, SONAR_CLEAR_MM);
   if (backupFirst && LF_ANNOY_MODE) {
@@ -1286,14 +1307,22 @@ static bool obstacleStep(unsigned long now) {
   }
   if (obstNear()) {
     if (LF_PORT_PINGPONG && !annoyEnabled && pingSkip > 0) {   // Di diem 3: chay qua diem 2, khong dung
+      uint8_t skipped = pingNext - pingSkip;          // Diem dang chay qua (khong dung)
       pingSkip--;
+      if (driveFwd && skipped >= 1 && skipped < PT_MAX && !pingKnown[skipped]) {
+        pingPos[skipped] = (encSnapL().count + encSnapR().count) / 2;   // Van nho vi tri de ve / du doan
+        pingKnown[skipped] = true;
+      }
       obstArmed = false;                              // Doi qua han tru nay roi moi nhan tru tiep
       obstClearSince = 0;
       obstResumeL = encSnapL().count;
       obstResumeR = encSnapR().count;
-      Serial.print(F("[LF] Bo qua DIEM 2 ("));
+      Serial.print(F("[LF] Bo qua DIEM "));
+      Serial.print(skipped);
+      Serial.print(F(" ("));
       Serial.print(mm);
-      Serial.println(F(" mm) -> chay tiep toi DIEM 3"));
+      Serial.print(F(" mm) -> chay tiep toi DIEM "));
+      Serial.println(pingNext);
       return false;
     }
     if (annoyEnabled && annoyRefSet) recordPost(annoyNet());
@@ -1303,6 +1332,11 @@ static bool obstacleStep(unsigned long now) {
       pingAt = pingNext;
       if (pingAt == 2) pingBeen2 = true;
       pointNo = pingAt;
+      if (pingAt >= 4) {                              // Nut 4 / 5: tu day chay quay nhieu nhu sau diem 3
+        annoyEnabled = true;
+        annoyRefSet = false;
+        postN = 0;
+      }
     } else {
       pointNo++;
     }
@@ -1656,6 +1690,14 @@ static void updateRun(unsigned long now) {
       Serial.print(F(" xung xoay | vi tri="));
       Serial.print(curPos, 2);
       printEyeMap();
+      if (oppAttack) {
+        Serial.println(F(" -> NUT 6: TIEN bam line 1 doan cho xe nam thang, roi LUI sang tru DOI THU"));
+        oppIgnorePos = (encSnapL().count + encSnapR().count) / 2;   // Lui qua cho nay moi nhan tru (cua doi thu)
+        annoyAligning = true;
+        annoyAlignL = encSnapL().count;
+        annoyAlignR = encSnapR().count;
+        return;
+      }
       if (annoyActive) {
         Serial.println(F(" -> QUAY NHIEU: TIEN bam line 1 doan cho xe nam thang, roi LUI sang doi thu | MOC NHA o day"));
         annoyRefL = encSnapL().count;
@@ -1826,7 +1868,7 @@ static void updateRun(unsigned long now) {
           basePwm = LF_OWN_PWM;
         }
       }
-      if (oppAttack) basePwm = oppIgnore ? LF_ANNOY_REV_PWM : LF_ATTACK_PWM;   // San minh: nhanh, san doi thu: chuan
+      if (oppAttack) basePwm = annoyAligning ? followPwm : (oppIgnore ? LF_ANNOY_REV_PWM : LF_ATTACK_PWM);   // San minh nhanh, san doi thu chuan
       // Sap toi DIEM tiep theo (da biet hoac du doan theo diem 1..3) -> cham lai cho laser bat chuan
       if (activeBar == 0 && annoyEnabled && !annoyActive && !oppAttack && basePwm > LF_APPROACH_PWM) {
         long pred;
@@ -1864,7 +1906,7 @@ static void updateRun(unsigned long now) {
     if (!motorDriveCheck())        { finishRun(F("driver: chan IN doc lai sai (chap / qua tai)")); return; }
 
     // Quay nhieu: da tien du xa va line o giua thanh TRUOC (xe nam thang) -> doi sang thanh SAU, LUI
-    if (annoyActive && annoyAligning && activeBar == 0) {
+    if ((annoyActive || oppAttack) && annoyAligning && activeBar == 0) {
       long fwd = ((encSnapL().count - annoyAlignL) + (encSnapR().count - annoyAlignR)) / 2;
       bool centered = seen && fabsf(curPos) < LF_ANNOY_ALIGN_POS;
       if (fwd >= LF_ANNOY_ALIGN_COUNTS && (centered || fwd >= 3 * LF_ANNOY_ALIGN_COUNTS)) {

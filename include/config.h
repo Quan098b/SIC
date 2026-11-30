@@ -104,6 +104,12 @@ const bool    BUTTONS_ENABLED = true;
 const uint8_t BUTTON_LEARN      = 48;         // Lay mau line TRUOC (A8..A15), luu EEPROM
 const uint8_t BUTTON_RUN        = 50;         // Bat dau / dung bam line
 const uint8_t BUTTON_LEARN_REAR = 52;         // Lay mau line SAU (A0..A7), luu EEPROM
+// 29/11: 6 nut moi (noi chan <-> GND): 1 = D45, 2 = D53, 3 = D51, 4 = D49, 5 = D47, 6 = D46
+const uint8_t BUTTON_START_P2   = 45;         // NUT 1 (D45; D53 nut 2 bi chap GND): chay nhu D50 nhung BO QUA DIEM 1 -> DIEM 2
+const uint8_t BUTTON_START_P3   = 51;         // NUT 3: bo qua diem 1, 2 -> DIEM 3
+const uint8_t BUTTON_START_P4   = 49;         // NUT 4: bo qua diem 1..3 -> DIEM 4
+const uint8_t BUTTON_START_P5   = 47;         // NUT 5: bo qua diem 1..4 -> DIEM 5
+const uint8_t BUTTON_START_OPP  = 46;         // NUT 6: ra khoi o, LUI thang sang tru DOI THU dau tien, servo dap
 // 28/11/2026: D40 / D42 / D44 KHONG con la nut - la 3 chan nhan tin hieu tu R1 (xem R1_PIN_*).
 const unsigned long BUTTON_DEBOUNCE_MS = 40;  // Chong doi 30..50 ms
 
@@ -378,7 +384,7 @@ const bool    LF_ANNOY_CHASE       = false; // true = doi thu di khoi thi lui ti
 // 29/11: PHONG TOA doi thu. Lui sang, sieu am SAU < LF_BLOCK_STOP_MM -> DUNG + KHOA BANH (LF_BLOCK_PAUSE_MS)
 // -> LUI TU TU (LF_BLOCK_CREEP_PWM) toi khi < LF_BLOCK_NEAR_MM -> KHOA BANH dung chan toi khi R1 DANG CAM.
 const int           LF_BLOCK_STOP_MM   = 500;    // 50 cm: thay doi thu -> dung
-const int           LF_BLOCK_NEAR_MM   = 150;    // 15 cm: sat doi thu -> khoa banh phong toa
+const int           LF_BLOCK_NEAR_MM   = 200;    // 15 cm: sat doi thu -> khoa banh phong toa
 const uint8_t       LF_BLOCK_CREEP_PWM = 120;    // PWM nen luc nhich lai gan (>= LF_FOLLOW_MIN_PWM)
 const unsigned long LF_BLOCK_PAUSE_MS  = 500;    // Dung o 50 cm bao lau roi moi nhich
 const long    LF_ANNOY_HOME_MARGIN = 0;     // Xung: >0 = bat dau nhan tru SOM hon moc chung ay xung (<0 = muon hon)
@@ -454,7 +460,8 @@ constexpr bool pinFreeForButton(uint8_t p) {
          p != 0 && p != 1 &&                    // Serial USB
          true;                                  // D44..D46 lam NUT (INPUT) duoc: chi cam xuat PWM (Timer5 = encoder)
 }
-constexpr uint8_t ALL_BUTTONS[] = {BUTTON_LEARN, BUTTON_RUN, BUTTON_LEARN_REAR};
+constexpr uint8_t ALL_BUTTONS[] = {BUTTON_LEARN, BUTTON_RUN, BUTTON_LEARN_REAR, BUTTON_START_P2,
+                                   BUTTON_START_P3, BUTTON_START_P4, BUTTON_START_P5, BUTTON_START_OPP};
 constexpr int NUM_ALL_BUTTONS = sizeof(ALL_BUTTONS) / sizeof(ALL_BUTTONS[0]);
 constexpr bool buttonsDistinct(int i, int j) {
   return i >= NUM_ALL_BUTTONS ? true

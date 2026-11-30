@@ -82,7 +82,7 @@ void loop() {
   encoderWatchUpdate(now);
   lineUpdate(now);
 
-  // Nut: 0 = D48 lay mau TRUOC, 1 = D50 chay/dung, 2 = D52 lay mau SAU (D40/D42/D44 = tin hieu R1)
+  // Nut: 0 = D48 lay mau TRUOC, 1 = D50 chay/dung, 2 = D52 lay mau SAU, 3..6 = nut 2..5 chay tu diem 2..5, 7 = nut 6 sang tru doi thu
   int8_t button = learnPollButtons(now);
   if (button == 0 || button == 2) {
     uint8_t bar = (button == 0) ? 0 : 1;    // 0 = TRUOC, 1 = SAU
@@ -95,6 +95,15 @@ void loop() {
     } else {
       stopAll(F("bat dau bam line"), true);
       lfStart(true);                           // Lui (encoder) -> nua phai thay line -> xoay phai -> PID
+    }
+  } else if (button >= 3 && button <= 7) {
+    // NUT 1 (D45) -> diem 2, NUT 3..5 (D51/D49/D47): chay toi thang DIEM 2..5; NUT 6 (D46): tru doi thu
+    uint8_t startPoint = (uint8_t)(button - 1);  // 3..7 -> 2..6
+    if (lfRunning()) {
+      stopAll(F("nut chay"), false);
+    } else {
+      stopAll(F("bat dau bam line (nut 2..6)"), true);
+      lfStart(true, startPoint);
     }
   }
   obstUpdate(now);

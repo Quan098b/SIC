@@ -12,7 +12,7 @@ void lfLoadSaved();                                // Sau Serial.begin(): nap hi
 // bar: 0 = thanh TRUOC (nut D48), 1 = thanh SAU (nut D52)
 bool lfCalNextIsWhite(uint8_t bar);                // Lan nhan nay la buoc TRANG? (goi TRUOC stopAll)
 void lfCalibrateStart(uint8_t bar, bool whiteStep); // Nguoi goi phai stopAll() truoc
-void lfStart(bool backupFirst);                  // true (D50 / F / D40 khi dung yen): lui toi khi thanh TRUOC thay line (<= LF_BACKUP_MAX_MS) roi bam line
+void lfStart(bool backupFirst, uint8_t startPoint = 1);   // startPoint 2..5 = bo qua cac diem truoc (nut 2..5), 6 = sang tru doi thu (nut 6)                  // true (D50 / F / D40 khi dung yen): lui toi khi thanh TRUOC thay line (<= LF_BACKUP_MAX_MS) roi bam line
 bool lfRunning();
 bool lfBusy();                                     // Dang hieu chuan hoac dang chay
 void lfStop(const __FlashStringHelper *reason);    // Goi tu stopAll()
