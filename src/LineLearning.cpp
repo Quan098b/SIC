@@ -129,20 +129,19 @@ struct Button {
   bool lastRaw;
   unsigned long lastChange;
 };
-const uint8_t NUM_BUTTONS = 8;               // D40/D42/D44 la chan tin hieu R1, khong con la nut
+const uint8_t NUM_BUTTONS = 7;               // D40/D42/D44 la chan tin hieu R1, khong con la nut
 static Button buttons[NUM_BUTTONS] = {
   {BUTTON_LEARN,      true, true, 0},   // 0: lay mau den / trang line TRUOC
   {BUTTON_RUN,        true, true, 0},   // 1: chay / dung bam line
   {BUTTON_LEARN_REAR, true, true, 0},   // 2: lay mau den / trang line SAU
-  {BUTTON_START_P2,   true, true, 0},   // 3: NUT 2 - chay, bo qua diem 1 -> diem 2
+  {BUTTON_START_P2,   true, true, 0},   // 3: NUT 6 (D46) - chay, bo qua diem 1 -> diem 2
   {BUTTON_START_P3,   true, true, 0},   // 4: NUT 3 -> diem 3
   {BUTTON_START_P4,   true, true, 0},   // 5: NUT 4 -> diem 4
   {BUTTON_START_P5,   true, true, 0},   // 6: NUT 5 -> diem 5
-  {BUTTON_START_OPP,  true, true, 0},   // 7: NUT 6 -> tru doi thu
 };
 static const char *const BUTTON_NAMES[NUM_BUTTONS] = {
-  "lay mau line TRUOC", "chay/dung bam line", "lay mau line SAU", "NUT 1: chay bo qua diem 1 -> diem 2",
-  "NUT 3: chay toi diem 3", "NUT 4: chay toi diem 4", "NUT 5: chay toi diem 5", "NUT 6: sang chiem tru doi thu"
+  "lay mau line TRUOC", "chay/dung bam line", "lay mau line SAU", "NUT 6: chay bo qua diem 1 -> diem 2",
+  "NUT 3: chay toi diem 3", "NUT 4: chay toi diem 4", "NUT 5: chay toi diem 5"
 };
 
 // Tich luy khi hoc mau (lay chenh lech so voi mau dau de tong binh phuong nho, chinh xac)

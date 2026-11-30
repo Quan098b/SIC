@@ -105,11 +105,11 @@ const uint8_t BUTTON_LEARN      = 48;         // Lay mau line TRUOC (A8..A15), l
 const uint8_t BUTTON_RUN        = 50;         // Bat dau / dung bam line
 const uint8_t BUTTON_LEARN_REAR = 52;         // Lay mau line SAU (A0..A7), luu EEPROM
 // 29/11: 6 nut moi (noi chan <-> GND): 1 = D45, 2 = D53, 3 = D51, 4 = D49, 5 = D47, 6 = D46
-const uint8_t BUTTON_START_P2   = 45;         // NUT 1 (D45; D53 nut 2 bi chap GND): chay nhu D50 nhung BO QUA DIEM 1 -> DIEM 2
+const uint8_t BUTTON_START_P2   = 46;         // 01/12: NUT 6 (D46) lam chuc nang nut 2: chay nhu D50 nhung BO QUA DIEM 1 -> DIEM 2
+                                              //        (D45 / D53 bi treo -> khong doc nua)
 const uint8_t BUTTON_START_P3   = 51;         // NUT 3: bo qua diem 1, 2 -> DIEM 3
 const uint8_t BUTTON_START_P4   = 49;         // NUT 4: bo qua diem 1..3 -> DIEM 4
 const uint8_t BUTTON_START_P5   = 47;         // NUT 5: bo qua diem 1..4 -> DIEM 5
-const uint8_t BUTTON_START_OPP  = 46;         // NUT 6: ra khoi o, LUI thang sang tru DOI THU dau tien, servo dap
 // 28/11/2026: D40 / D42 / D44 KHONG con la nut - la 3 chan nhan tin hieu tu R1 (xem R1_PIN_*).
 const unsigned long BUTTON_DEBOUNCE_MS = 40;  // Chong doi 30..50 ms
 
@@ -320,7 +320,7 @@ const uint8_t       R1_DEBOUNCE    = 3;    // 3 lan doc giong nhau lien tiep (~1
 //     -> servo ve 840 + sang tram tiep theo.
 //   KHONG bo tram theo thoi gian (28/11 nguoi dung): R1 PHAI dat xong moi roi tram.
 //   Nut D40 / D42 / D44 van dung duoc (luc tap).
-const unsigned long LF_PORT_PLACED_SETTLE_MS = 2000;
+const unsigned long LF_PORT_PLACED_SETTLE_MS = 0;   // 30/11: bo delay - nhan lenh DAT la di luon (truoc: 2000)
 // 29/11: ROI TRU KHI R1 GAP (D42 tu "khong cam" -> "dang cam") thay vi khi R1 tha (D44).
 // Den tru ma R1 dang cam san -> cho R1 nha roi gap lai moi di. false = roi tru khi R1 tha nhu cu.
 const bool          LF_PORT_LEAVE_ON_GRAB = false;  // 29/11 (sau): tat, dung con thoi R1 dat ben duoi
@@ -461,7 +461,7 @@ constexpr bool pinFreeForButton(uint8_t p) {
          true;                                  // D44..D46 lam NUT (INPUT) duoc: chi cam xuat PWM (Timer5 = encoder)
 }
 constexpr uint8_t ALL_BUTTONS[] = {BUTTON_LEARN, BUTTON_RUN, BUTTON_LEARN_REAR, BUTTON_START_P2,
-                                   BUTTON_START_P3, BUTTON_START_P4, BUTTON_START_P5, BUTTON_START_OPP};
+                                   BUTTON_START_P3, BUTTON_START_P4, BUTTON_START_P5};
 constexpr int NUM_ALL_BUTTONS = sizeof(ALL_BUTTONS) / sizeof(ALL_BUTTONS[0]);
 constexpr bool buttonsDistinct(int i, int j) {
   return i >= NUM_ALL_BUTTONS ? true
