@@ -255,6 +255,9 @@ const uint8_t       OBST_CONFIRM          = 2;      // 26/11: 3 -> 2 lan lien ti
 const int           LF_OBST_STOP_MM       = 300;    // Duoi 30 cm -> dung
 const int           LF_OBST_CLEAR_MM      = 350;    // Xa hon 35 cm (tre 5 cm) -> da het vat can
 const unsigned long LF_OBST_CLEAR_MS      = 300;    // ... lien tuc 0.3 s
+// 01/12: luc CHAY QUA tru (nut 1/3/4/5 bo qua diem) xe chay nhanh -> 0.3 s "thoang" an mat khe giua 2 tru
+//        -> 2 tru gop thanh 1 -> dem thieu -> dung qua 1 diem. Luc bo qua chi can thoang 80 ms.
+const unsigned long LF_SKIP_CLEAR_MS      = 80;
 const long          LF_OBST_MIN_TRAVEL    = 1500;   // Xung encoder toi thieu phai di sau khi chay tiep (CAN CHINH)
 const bool          LF_OBST_WHEN_REVERSE  = true;   // 22/11/2026: cam bien lap BEN PHAI (nhin ngang) -> dung ca khi TIEN lan LUI
 

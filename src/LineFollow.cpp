@@ -95,6 +95,7 @@ static bool obstPausing = false;       // Dang dung truoc vat can (servo len / v
 static bool obstArmed = true;          // false = dang bo qua vat can vua dung (chua qua no)
 static unsigned long obstPauseMs = 0, obstClearSince = 0;
 static long obstResumeL = 0, obstResumeR = 0;
+static bool skipRearm = false;        // Vua BO QUA tru -> nhan tru tiep voi thoi gian thoang ngan (LF_SKIP_CLEAR_MS)
 static uint8_t obstStops = 0;
 // Sieu am: dung + khoa banh khi vat < SONAR_STOP_MM theo huong dang chay
 static bool sonarHolding = false;
@@ -612,6 +613,7 @@ void lfStart(bool backupFirst, uint8_t startPoint) {
   obstPausing = false;
   servoWriteUs(SERVO_PULSE_RUN);
   obstArmed = true;
+  skipRearm = false;
   obstClearSince = 0;
   obstStops = 0;
   curPos = lastPos = pos;
@@ -1297,9 +1299,13 @@ static bool obstacleStep(unsigned long now) {
     long trav = (labs(encSnapL().count - obstResumeL) + labs(encSnapR().count - obstResumeR)) / 2;
     if (mm < 0 || mm > LF_OBST_CLEAR_MM) { if (obstClearSince == 0) obstClearSince = now | 1; }
     else obstClearSince = 0;
-    if (trav >= LF_OBST_MIN_TRAVEL && obstClearSince && now - obstClearSince >= LF_OBST_CLEAR_MS) {
+    unsigned long clrMs = skipRearm ? LF_SKIP_CLEAR_MS : LF_OBST_CLEAR_MS;
+    if (trav >= LF_OBST_MIN_TRAVEL && obstClearSince && now - obstClearSince >= clrMs) {
       obstArmed = true;
-      Serial.print(F("[LF] DA QUA VAT CAN (di "));
+      skipRearm = false;
+      Serial.print(F("[LF] DA QUA VAT CAN (enc "));
+      Serial.print((encSnapL().count + encSnapR().count) / 2);
+      Serial.print(F(", di "));
       Serial.print(trav);
       Serial.println(F(" xung) -> theo doi vat can tiep theo"));
     }
@@ -1314,6 +1320,7 @@ static bool obstacleStep(unsigned long now) {
         pingKnown[skipped] = true;
       }
       obstArmed = false;                              // Doi qua han tru nay roi moi nhan tru tiep
+      skipRearm = true;                               // Chay nhanh qua tru -> thoang ngan la nhan tru tiep
       obstClearSince = 0;
       obstResumeL = encSnapL().count;
       obstResumeR = encSnapR().count;
@@ -1321,7 +1328,9 @@ static bool obstacleStep(unsigned long now) {
       Serial.print(skipped);
       Serial.print(F(" ("));
       Serial.print(mm);
-      Serial.print(F(" mm) -> chay tiep toi DIEM "));
+      Serial.print(F(" mm, enc "));
+      Serial.print((encSnapL().count + encSnapR().count) / 2);
+      Serial.print(F(") -> chay tiep toi DIEM "));
       Serial.println(pingNext);
       return false;
     }
@@ -1357,7 +1366,9 @@ static bool obstacleStep(unsigned long now) {
     Serial.print(mm);
     Serial.print(F(" mm < "));
     Serial.print(LF_OBST_STOP_MM);
-    Serial.print(F(" -> DUNG HAN, phanh + keo ve, servo len khi dung yen (lan "));
+    Serial.print(F(" (enc "));
+    Serial.print((lockHitPos[0] + lockHitPos[1]) / 2);
+    Serial.print(F(") -> DUNG HAN, phanh + keo ve, servo len khi dung yen (lan "));
     Serial.print(obstStops);
     Serial.println(F("). Cho R1 tha WIP."));
     return true;
@@ -1996,6 +2007,7 @@ static void resumeDriving(unsigned long now) {
   obstPausing = false;
   servoWriteUs(SERVO_PULSE_RUN);
   obstArmed = false;
+  skipRearm = false;
   obstClearSince = 0;
   obstResumeL = encSnapL().count;
   obstResumeR = encSnapR().count;
