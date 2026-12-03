@@ -35,6 +35,8 @@ static LfCal cals[2];                  // 0 = thanh TRUOC, 1 = thanh SAU
 static uint8_t validMasks[2] = {0, 0}; // Bit i = mat S(i+1) hop le (tinh lai sau moi lan nap / hieu chuan)
 static uint8_t activeBar = 0;          // Thanh dung de bam line: 0 = TRUOC (tien), 1 = SAU (lui, chi nut D42)
 static bool backupPhase = false;       // Dang lui thang dau luot chay, cho thanh TRUOC thay line
+static bool fwdStartPhase = false;     // NUT 6: dang TIEN thang ra khoi o, cho mat giua thanh TRUOC thay line
+static uint8_t oppFwdStage = 0;        // NUT 6: 0 = khong, 1 = TIEN toi DIEM 2 doi thu, 2 = LUI ve DIEM 1 doi thu
 static bool turnPhase = false;         // Sau khi lui: cua PHAI toi khi 1 trong 4 mat giua thay line
 // Tim lai line khi mat line luc dang bam
 static bool searchPhase = false;
@@ -638,6 +640,8 @@ void lfStart(bool backupFirst, uint8_t startPoint) {
   pointNo = 0;
   oppAttack = false;
   oppIgnore = false;
+  fwdStartPhase = false;
+  oppFwdStage = 0;
   if (LF_PORT_PINGPONG && startPoint >= 2 && startPoint <= 5) {   // NUT 2..5: cac diem truoc da dat -> chay qua
     pingNext = startPoint;
     pingSkip = startPoint - 1;
@@ -649,15 +653,14 @@ void lfStart(bool backupFirst, uint8_t startPoint) {
     Serial.print(startPoint);
     Serial.println(F(", sau do chay nhu cu"));
   }
-  if (startPoint == 6) {                              // NUT 6: ra o, LUI sang tru doi thu dau tien, dap
-    if (REAR_LINE_ENABLED && (cals[1].flags & HAS_BOTH) == HAS_BOTH) {
-      oppAttack = true;
-      oppIgnore = true;
-      oppIgnorePos = -0x7FFFFFFFL;                    // Xoay xong moi dat moc (truoc do bo qua moi tru)
-      Serial.println(F("[LF] NUT 6: ra o -> TIEN nan thang -> LUI sang tru DOI THU dau tien, servo DAP, dung luon"));
-    } else {
-      Serial.println(F("[LF] NUT 6: thanh SAU chua lay mau (nut D52) -> chay nhu D50"));
-    }
+  if (startPoint == 6) {                              // NUT 6: TIEN thang bat line, TIEN sang san DOI THU
+    backupPhase = false;
+    fwdStartPhase = true;
+    oppAttack = true;
+    oppFwdStage = 1;
+    pingNext = 2;                                     // Bo qua tru 1 doi thu, dung o tru 2
+    pingSkip = 1;
+    Serial.println(F("[LF] NUT 6: TIEN THANG bat line -> TIEN sang DOI THU, bo qua DIEM 1, DAP DIEM 2 -> R1 DAT -> LUI ve DAP DIEM 1, dung luon"));
   }
   blockPhase = 0;
   sonarSetStop(SONAR_STOP_MM, SONAR_CLEAR_MM);
@@ -694,6 +697,18 @@ void lfStart(bool backupFirst, uint8_t startPoint) {
     Serial.print(F(") | chi nhan line NUA PHAI | toi da "));
     Serial.print(LF_BK_MAX_COUNTS);
     Serial.println(F(" xung -> xoay phai tai cho toi khi mat giua thay line -> PID"));
+  }
+  if (fwdStartPhase) {
+    driveFwd = true;
+    wheelReset(now);
+    syncReset(now, LF_FWDSTART_PWM);
+    Serial.print(F("[LF] TIEN THANG dong bo (PWM "));
+    Serial.print(LF_FWDSTART_PWM);
+    Serial.print(F(") | bo qua line "));
+    Serial.print(LF_FWDSTART_IGNORE_COUNTS);
+    Serial.print(F(" xung | toi da "));
+    Serial.print(LF_FWDSTART_MAX_COUNTS);
+    Serial.println(F(" xung -> mat giua thay line -> BAM LINE TIEN (khong xoay)"));
   }
   Serial.print(F("[LF] SAN SANG | thanh "));
   Serial.print(activeBar == 0 ? F("TRUOC -> TIEN") : F("SAU -> LUI"));
@@ -1140,13 +1155,16 @@ static bool obstacleStep(unsigned long now) {
       Serial.print(F("[LF] Xe da dung yen ("));
       Serial.print(now - obstPauseMs);
       Serial.print(F(" ms) -> servo LEN 2170 us (tram READY, "));
-      if (LF_PORT_PINGPONG && !annoyEnabled) {
+      if (oppAttack) {
+        if (oppFwdStage == 1) Serial.print(F("DIEM 2 DOI THU - R1 DAT -> LUI ve DIEM 1 DOI THU"));
+        else Serial.print(F("TRU DOI THU - dung luon"));
+      }
+      else if (LF_PORT_PINGPONG && !annoyEnabled) {
         Serial.print(F("DIEM "));
         Serial.print(pingAt);
         if (pingAt == 3) Serial.print(F(" - DUNG HAN O DAY"));
         else if (pingAt == 1 && pingBeen2) Serial.print(F(" - R1 DANG CAM -> DIEM 3, R1 DAT -> DIEM 2"));
       }
-      else if (oppAttack) Serial.print(F("TRU DOI THU - dung luon"));
       else {
         Serial.print(F("DIEM "));
         Serial.print(pointNo);
@@ -1189,7 +1207,22 @@ static bool obstacleStep(unsigned long now) {
         Serial.print(LF_PORT_PLACED_SETTLE_MS);
         Serial.println(F(" ms (tha thanh cong) roi sang tram tiep"));
       }
-      if (oppAttack) return true;                     // O tru doi thu: dung luon, servo da dap
+      if (oppAttack) {
+        if (oppFwdStage != 1) return true;            // O tru doi thu (cuoi): dung luon, servo da dap
+        // NUT 6: DIEM 2 DOI THU -> R1 DAT + giu -> LUI ve DIEM 1 DOI THU
+        if (!(portPlacedMs && now - portPlacedMs >= LF_PORT_PLACED_SETTLE_MS)) return true;
+        if (!(REAR_LINE_ENABLED && (cals[1].flags & HAS_BOTH) == HAS_BOTH)) {
+          if (portPlacedMs != 1) Serial.println(F("[LF] !!! Thanh SAU chua lay mau (nut D52) -> KHONG lui ve DIEM 1 DOI THU, dung o day"));
+          portPlacedMs = 1;
+          return true;
+        }
+        Serial.println(F("[LF] DIEM 2 DOI THU xong -> nhac servo, LUI (thanh SAU) ve DIEM 1 DOI THU, dap roi dung luon"));
+        resumeDriving(now);
+        portBaseSet = false;
+        oppFwdStage = 2;
+        switchBar(1, now);
+        return false;
+      }
       // 29/11: tru cuoi -> dung han; con lai roi tru khi R1 GAP (canh len cua D42)
       if (LF_PORT_LAST && (int)obstStops >= (int)LF_PORT_LAST) return true;
       // 29/11: CON THOI - diem 3 dung han; ve lai diem 1 ma R1 dang cam -> tien qua diem 2 toi diem 3
@@ -1494,6 +1527,7 @@ static uint8_t sonarMaskNow() {
   if (lfState != LF_RUNNING) return 0;
   if (sonarHolding) return sonarHoldMask;             // Dang dung: van do de biet khi nao het vat
   if (backupPhase) return SONAR_REAR_MASK;            // Lui dau luot
+  if (fwdStartPhase) return SONAR_FRONT_MASK;         // NUT 6: tien thang ra o
   if (searchPhase) return activeBar == 0 ? SONAR_FRONT_MASK : SONAR_REAR_MASK;
   if (turnPhase) return SONAR_FRONT_MASK;             // Cua phai (banh trai tien)
   // Dang chay HOAC dang giu Load Port: do phia truoc -> het thoi gian giu ma phia truoc co vat thi chua di,
@@ -1599,6 +1633,59 @@ static void updateRun(unsigned long now) {
         int mm = sonarMm(i);
         if (mm < 0) Serial.print('-'); else { Serial.print(mm / 10.0f, 1); Serial.print(F(" cm")); }
       }
+      Serial.println();
+    }
+    return;
+  }
+
+  if (fwdStartPhase) {
+    float fpos = 0;
+    bool fseen = readLine(fpos);                      // Thanh TRUOC
+    long dist = syncDist();
+    bool mid = false;
+    for (uint8_t i = LF_MID_FIRST; i <= LF_MID_LAST; i++) if (eyeOn[i]) mid = true;
+    if (dist < LF_FWDSTART_IGNORE_COUNTS) mid = false; // Con trong o xuat phat
+    if (mid) { if (seenCnt < 255) seenCnt++; } else seenCnt = 0;
+    if (seenCnt >= LF_CONFIRM) {
+      fwdStartPhase = false;
+      motorBrake();
+      curL = curR = 0;
+      tgt[0] = tgt[1] = 0;
+      if (fseen) { curPos = lastPos = fpos; lastSeenMs = now; }
+      seenCnt = LF_CONFIRM;                           // Chu ky sau bam line PID ngay
+      lostCnt = 0;
+      driving = false;
+      driveFwd = true;
+      Serial.print(F("[LF] TIEN THANG THAY LINE sau "));
+      Serial.print(dist);
+      Serial.print(F(" xung ("));
+      Serial.print(now - backupStartMs);
+      Serial.print(F(" ms) | vi tri="));
+      Serial.print(curPos, 2);
+      printEyeMap();
+      Serial.println(F(" -> BAM LINE TIEN sang DOI THU"));
+      return;
+    }
+    if (dist >= LF_FWDSTART_MAX_COUNTS || now - backupStartMs >= LF_BACKUP_MAX_MS) {
+      Serial.print(F("[LF] TIEN "));
+      Serial.print(dist);
+      Serial.print(F(" xung KHONG THAY LINE"));
+      printEyeMap();
+      Serial.println();
+      finishRun(F("tien thang qua xa chua thay line"));
+      return;
+    }
+    driveFwd = true;
+    if (!syncStep(now, +1, +1, LF_FWDSTART_PWM)) { finishRun(F("driver: chan bi khoa bao ve")); return; }
+    if (!motorDriveCheck())                       { finishRun(F("driver: chan IN doc lai sai (chap / qua tai)")); return; }
+    if (LF_LOG_PERIODIC && now - lastPrintMs >= LF_PRINT_MS) {
+      lastPrintMs = now;
+      Serial.print(F("[LF] t="));
+      Serial.print(now - runStartMs);
+      Serial.print(dist < LF_FWDSTART_IGNORE_COUNTS ? F(" TIEN (bo qua) ") : F(" TIEN TIM LINE "));
+      Serial.print(dist);
+      Serial.print(F(" xung"));
+      printEyeMap();
       Serial.println();
     }
     return;
@@ -2033,7 +2120,7 @@ static void resumeFromSonar(unsigned long now) {
   pidReset(curPos, now);
   wheelReset(now);
   rampStartMs = now;                                  // Tang toc tu tu sau khi di tiep
-  if (backupPhase || turnPhase || searchPhase) syncResume(now);
+  if (backupPhase || turnPhase || searchPhase || fwdStartPhase) syncResume(now);
   driveStartMs = winMs = now;
   winL = encSnapL().count;
   winR = encSnapR().count;
@@ -2085,6 +2172,7 @@ bool lfGo(uint8_t bar) {
     unsigned long now = millis();
     bool wasHeld = obstPausing;
     backupPhase = false;                              // Dang lui / cua dau luot -> bo, doi huong ngay
+    fwdStartPhase = false;
     turnPhase = false;
     searchPhase = false;
     sonarHolding = false;

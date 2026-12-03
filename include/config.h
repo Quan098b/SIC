@@ -109,7 +109,7 @@ const uint8_t BUTTON_START_P2   = 45;         // NUT 1 (D45; D53 nut 2 bi chap G
 const uint8_t BUTTON_START_P3   = 51;         // NUT 3: bo qua diem 1, 2 -> DIEM 3
 const uint8_t BUTTON_START_P4   = 49;         // NUT 4: bo qua diem 1..3 -> DIEM 4
 const uint8_t BUTTON_START_P5   = 47;         // NUT 5: bo qua diem 1..4 -> DIEM 5
-const uint8_t BUTTON_START_OPP  = 46;         // NUT 6: ra khoi o, LUI thang sang tru DOI THU dau tien, servo dap
+const uint8_t BUTTON_START_OPP  = 46;         // NUT 6: TIEN thang bat line -> TIEN sang DIEM 2 DOI THU -> R1 dat -> LUI ve DIEM 1 DOI THU
 // 28/11/2026: D40 / D42 / D44 KHONG con la nut - la 3 chan nhan tin hieu tu R1 (xem R1_PIN_*).
 const unsigned long BUTTON_DEBOUNCE_MS = 40;  // Chong doi 30..50 ms
 
@@ -160,6 +160,10 @@ const long          LF_BK_IGNORE_COUNTS = 3000;   // Do 26/11 (lenh I): ra khoi 
 const long          LF_BK_SLOW_COUNTS   = 4000;   // Do 26/11: nua PHAI cham vach ~5000 xung -> cham truoc 1000
 const long          LF_BK_MAX_COUNTS    = 6500;   // Vach ~5000 + du 1500
 const uint8_t       LF_BACKUP_SLOW_PWM  = 72;    // (26/11 +20%: 60 -> 72)
+// 01/12: NUT 6 - TIEN THANG ra khoi o (khong lui, khong xoay) toi khi mat giua thanh TRUOC thay line -> bam line TIEN
+const uint8_t       LF_FWDSTART_PWM            = 115;   // PWM tien thang tim line
+const long          LF_FWDSTART_IGNORE_COUNTS  = 1500;  // Bo qua line trong khoang nay (con trong o xuat phat)
+const long          LF_FWDSTART_MAX_COUNTS     = 8000;  // Qua ma chua thay line -> dung han
 const unsigned long LF_BACKUP_MAX_MS    = 6000;   // An toan theo thoi gian
 const unsigned long LF_MEASURE_MAX_MS   = 10000;  // Lenh I: lui cham toi da 10 s
 // Sau khi lui thay line: XOAY PHAI TAI CHO (banh TRAI tien, banh PHAI lui, dong bo quang duong) cho toi khi
